@@ -1,0 +1,73 @@
+using System.Text.Json;
+
+namespace Skaphe.Exporter.Api.Contracts;
+
+public sealed record ProjectUpsertRequest(
+    string Code,
+    string Name,
+    bool Active,
+    string OutputRoot,
+    string FolderTemplate,
+    string FileNameTemplate,
+    string IndexSourceType,
+    string IndexConnectionKey,
+    string IndexQuery,
+    string OcrMode,
+    string OcrLanguage,
+    bool AutoRotate,
+    bool Deskew,
+    bool Clean,
+    bool CompressionEnabled,
+    string CompressionProfile,
+    string PdfAProfile,
+    bool RequirePdfAValidation,
+    bool EmbedMetadata,
+    bool EmbedXmp,
+    string MetadataMapJson,
+    double MinCpuFreePercent,
+    double MinRamFreePercent,
+    int MaxWorkers,
+    int MaxConcurrentJobsPerWorker,
+    bool AllowApiOverrides);
+
+public sealed record IndexRecordRequest(Guid ProjectId, string BatchId, string RecordKey, int PageStart, int PageEnd, JsonElement Metadata);
+
+public sealed record ExportOverrides(string? OcrMode, string? PdfAProfile, bool? EmbedMetadata, bool? EmbedXmp, bool? CompressionEnabled);
+public sealed record CreateExportRequest(Guid ProjectId, string BatchId, string SourcePdfPath, ExportOverrides? Options);
+
+public sealed record WorkerRegisterRequest(string AgentId, string Hostname, string Version);
+public sealed record WorkerHeartbeatRequest(string AgentId, string Hostname, string Version, double CpuFreePercent, double RamFreePercent, int CurrentJobs, string Status, string? LastError);
+public sealed record WorkerLeaseRequest(string AgentId, double CpuFreePercent, double RamFreePercent);
+public sealed record RenewJobRequest(string AgentId);
+public sealed record CompleteJobRequest(string AgentId, string OutputPath, string Sha256, long OutputBytes);
+public sealed record FailJobRequest(string AgentId, string Error, bool Retryable = true);
+
+public sealed record EffectiveProjectOptions(
+    Guid ProjectId,
+    string ProjectCode,
+    string OutputRoot,
+    string FolderTemplate,
+    string FileNameTemplate,
+    string OcrMode,
+    string OcrLanguage,
+    bool AutoRotate,
+    bool Deskew,
+    bool Clean,
+    bool CompressionEnabled,
+    string CompressionProfile,
+    string PdfAProfile,
+    bool RequirePdfAValidation,
+    bool EmbedMetadata,
+    bool EmbedXmp,
+    string MetadataMapJson);
+
+public sealed record LeaseResponse(
+    Guid JobId,
+    Guid ExportId,
+    string BatchId,
+    string SourcePdfPath,
+    string RecordKey,
+    int PageStart,
+    int PageEnd,
+    JsonElement Metadata,
+    EffectiveProjectOptions Project);

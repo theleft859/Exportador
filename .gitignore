@@ -1,0 +1,15 @@
+**/bin/
+**/obj/
+**/node_modules/
+**/dist/
+.vscode/
+.vs/
+.idea/
+*.user
+*.suo
+.env
+.local/
+**/.angular/
+agent-id.txt
+samples/output/*
+!samples/output/.gitkeep

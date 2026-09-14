@@ -1,0 +1,127 @@
+<div class="shell">
+  <aside>
+    <div class="brand">
+      <div class="mark">S</div>
+      <div><strong>Skaphe</strong><span>Document Exporter</span></div>
+    </div>
+    <nav>
+      <button [class.active]="tab==='dashboard'" (click)="selectTab('dashboard')">▦ Dashboard</button>
+      <button [class.active]="tab==='projects'" (click)="selectTab('projects')">◫ Proyectos</button>
+      <button [class.active]="tab==='exports'" (click)="selectTab('exports')">⇄ Exportaciones</button>
+      <button [class.active]="tab==='workers'" (click)="selectTab('workers')">◉ Agentes</button>
+      <button [class.active]="tab==='settings'" (click)="selectTab('settings')">⚙ Configuración</button>
+    </nav>
+    <div class="aside-foot">MVP 0.1 · Distribuido</div>
+  </aside>
+
+  <main>
+    <header>
+      <div><h1>{{ tab === 'dashboard' ? 'Centro de operación' : tab === 'projects' ? 'Proyectos' : tab === 'exports' ? 'Exportaciones' : tab === 'workers' ? 'Agentes de procesamiento' : 'Configuración local' }}</h1>
+      <p>Procesamiento documental distribuido y controlado por recursos.</p></div>
+      <button class="ghost" (click)="refreshTab()">Actualizar</button>
+    </header>
+
+    <div *ngIf="loading" class="banner info">Actualizando información…</div>
+    <div *ngIf="error" class="banner error">{{ error }}</div>
+    <div *ngIf="message" class="banner ok">{{ message }}</div>
+
+    <section *ngIf="tab==='dashboard'">
+      <div class="cards">
+        <article><span>Proyectos activos</span><strong>{{dashboard.projects || 0}}</strong></article>
+        <article><span>Exportaciones en proceso</span><strong>{{dashboard.exportsProcessing || 0}}</strong></article>
+        <article><span>Jobs pendientes</span><strong>{{dashboard.jobsPending || 0}}</strong></article>
+        <article><span>Workers online</span><strong>{{dashboard.workersOnline || 0}}</strong></article>
+      </div>
+      <div class="panel">
+        <div class="panel-title"><div><h2>Estado del motor</h2><p>Cola persistente y recursos disponibles.</p></div></div>
+        <div class="metrics">
+          <div><label>Jobs arrendados</label><b>{{dashboard.jobsLeased || 0}}</b></div>
+          <div><label>Jobs fallidos</label><b>{{dashboard.jobsFailed || 0}}</b></div>
+          <div><label>Exportaciones en cola</label><b>{{dashboard.exportsQueued || 0}}</b></div>
+          <div><label>Workers offline</label><b>{{dashboard.workersOffline || 0}}</b></div>
+        </div>
+      </div>
+    </section>
+
+    <section *ngIf="tab==='projects'">
+      <div class="panel">
+        <div class="panel-title"><div><h2>{{project.id ? 'Editar proyecto' : 'Nuevo proyecto'}}</h2><p>Reglas de salida y transformación PDF.</p></div><button class="ghost" (click)="newProject()">Nuevo</button></div>
+        <div class="form-grid">
+          <label>Código<input [(ngModel)]="project.code"></label>
+          <label>Nombre<input [(ngModel)]="project.name"></label>
+          <label class="wide">Raíz de salida<input [(ngModel)]="project.outputRoot" placeholder="D:\Exportaciones"></label>
+          <label>Plantilla carpeta<input [(ngModel)]="project.folderTemplate"></label>
+          <label>Plantilla archivo<input [(ngModel)]="project.fileNameTemplate"></label>
+          <label>Fuente indexación<select [(ngModel)]="project.indexSourceType"><option>Internal</option><option>PostgreSql</option><option>SqlServer</option></select></label>
+          <label>Clave de conexión<input [(ngModel)]="project.indexConnectionKey" placeholder="ANLA_DB"></label>
+          <label class="wide">Consulta de indexación<textarea [(ngModel)]="project.indexQuery" rows="4" placeholder="SELECT ... WHERE batch_id=@batchId"></textarea></label>
+        </div>
+        <h3>Procesamiento PDF</h3>
+        <div class="form-grid">
+          <label>OCR<select [(ngModel)]="project.ocrMode"><option>DISABLED</option><option>AUTO</option><option>ALWAYS</option></select></label>
+          <label>Idioma OCR<input [(ngModel)]="project.ocrLanguage"></label>
+          <label>PDF/A<select [(ngModel)]="project.pdfAProfile"><option>NONE</option><option>PDF/A-1B</option><option>PDF/A-2B</option><option>PDF/A-3B</option></select></label>
+          <label>Compresión<select [(ngModel)]="project.compressionProfile"><option>screen</option><option>ebook</option><option>printer</option><option>prepress</option></select></label>
+          <label class="check"><input type="checkbox" [(ngModel)]="project.embedMetadata"> Incrustar metadata</label>
+          <label class="check"><input type="checkbox" [(ngModel)]="project.embedXmp"> XMP</label>
+          <label class="check"><input type="checkbox" [(ngModel)]="project.compressionEnabled"> Comprimir</label>
+          <label class="check"><input type="checkbox" [(ngModel)]="project.requirePdfAValidation"> Validar PDF/A</label>
+          <label class="check"><input type="checkbox" [(ngModel)]="project.autoRotate"> Auto rotar</label>
+          <label class="check"><input type="checkbox" [(ngModel)]="project.deskew"> Deskew</label>
+          <label class="check"><input type="checkbox" [(ngModel)]="project.clean"> Limpieza OCR</label>
+          <label class="wide">Mapeo metadata JSON<textarea [(ngModel)]="project.metadataMapJson" rows="3"></textarea></label>
+        </div>
+        <h3>Recursos</h3>
+        <div class="form-grid four">
+          <label>CPU libre mínima %<input type="number" [(ngModel)]="project.minCpuFreePercent"></label>
+          <label>RAM libre mínima %<input type="number" [(ngModel)]="project.minRamFreePercent"></label>
+          <label>Workers máximos<input type="number" [(ngModel)]="project.maxWorkers"></label>
+          <label>Jobs/Worker<input type="number" [(ngModel)]="project.maxConcurrentJobsPerWorker"></label>
+        </div>
+        <div class="actions"><button class="primary" (click)="saveProject()">Guardar proyecto</button></div>
+      </div>
+
+      <div class="panel table-panel">
+        <div class="panel-title"><div><h2>Proyectos configurados</h2><p>{{projects.length}} registros</p></div></div>
+        <table><thead><tr><th>Código</th><th>Nombre</th><th>OCR</th><th>PDF/A</th><th>CPU/RAM mín.</th><th></th></tr></thead>
+        <tbody><tr *ngFor="let p of projects"><td><b>{{p.code}}</b></td><td>{{p.name}}</td><td>{{p.ocrMode}}</td><td>{{p.pdfAProfile}}</td><td>{{p.minCpuFreePercent}}% / {{p.minRamFreePercent}}%</td><td><button class="link" (click)="editProject(p)">Editar</button></td></tr></tbody></table>
+      </div>
+    </section>
+
+    <section *ngIf="tab==='exports'">
+      <div class="panel">
+        <div class="panel-title"><div><h2>Nueva orden</h2><p>La indexación se consulta automáticamente desde la fuente del proyecto.</p></div></div>
+        <div class="form-grid">
+          <label>Proyecto<select [(ngModel)]="exportForm.projectId"><option *ngFor="let p of projects" [value]="p.id">{{p.code}} — {{p.name}}</option></select></label>
+          <label>Batch / lote<input [(ngModel)]="exportForm.batchId" placeholder="LOTE-2026-001"></label>
+          <label class="wide">PDF origen<input [(ngModel)]="exportForm.sourcePdfPath" placeholder="\\NAS\Digitalizacion\lote.pdf"></label>
+        </div>
+        <div class="actions"><button class="primary" (click)="createExport()">Crear exportación</button></div>
+      </div>
+      <div class="panel table-panel">
+        <table><thead><tr><th>Fecha</th><th>Proyecto</th><th>Lote</th><th>Estado</th><th>Progreso</th><th>Fallidos</th></tr></thead>
+        <tbody><tr *ngFor="let e of exports"><td>{{e.requestedAtUtc | date:'short'}}</td><td>{{e.project?.code}}</td><td><b>{{e.batchId}}</b></td><td><span [class]="statusClass(e.status)">{{e.status}}</span></td><td><div class="progress"><span [style.width.%]="pct(e)"></span></div><small>{{e.completedJobs}} / {{e.totalJobs}}</small></td><td>{{e.failedJobs}}</td></tr></tbody></table>
+      </div>
+    </section>
+
+    <section *ngIf="tab==='workers'">
+      <div class="cards compact">
+        <article><span>Online</span><strong>{{dashboard.workersOnline || 0}}</strong></article>
+        <article><span>Offline</span><strong>{{dashboard.workersOffline || 0}}</strong></article>
+      </div>
+      <div class="panel table-panel">
+        <table><thead><tr><th>Equipo</th><th>Estado</th><th>CPU libre</th><th>RAM libre</th><th>Jobs</th><th>Versión</th><th>Último heartbeat</th></tr></thead>
+        <tbody><tr *ngFor="let w of workers"><td><b>{{w.hostname}}</b><small>{{w.ipAddress}}</small></td><td><span [class]="statusClass(w.status)">{{w.status}}</span></td><td>{{w.cpuFreePercent | number:'1.0-1'}}%</td><td>{{w.ramFreePercent | number:'1.0-1'}}%</td><td>{{w.currentJobs}}</td><td>{{w.version}}</td><td>{{w.lastSeenAtUtc | date:'short'}}</td></tr></tbody></table>
+      </div>
+    </section>
+
+    <section *ngIf="tab==='settings'">
+      <div class="panel settings-panel">
+        <h2>Conexión de esta consola</h2>
+        <label>URL API<input [(ngModel)]="apiUrl"></label>
+        <label>API Key<input type="password" [(ngModel)]="apiKey"></label>
+        <div class="actions"><button class="primary" (click)="saveSettings()">Guardar</button></div>
+      </div>
+    </section>
+  </main>
+</div>

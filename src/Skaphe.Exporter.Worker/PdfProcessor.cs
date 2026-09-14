@@ -1,0 +1,188 @@
+using System.Security.Cryptography;
+using System.Text.Json;
+using PdfSharpCore.Pdf;
+using PdfSharpCore.Pdf.IO;
+
+namespace Skaphe.Exporter.Worker;
+
+public sealed class PdfProcessor(IConfiguration cfg, ProcessRunner runner, ILogger<PdfProcessor> log)
+{
+    public async Task<ProcessResult> ProcessAsync(LeaseResponse job, string dataDirectory, CancellationToken ct)
+    {
+        if (!File.Exists(job.SourcePdfPath)) throw new FileNotFoundException("No existe el PDF origen o el Worker no tiene acceso.", job.SourcePdfPath);
+        var destination = TemplateRenderer.BuildOutputPath(job);
+        var work = Path.Combine(dataDirectory, "jobs", job.JobId.ToString("N"));
+        Directory.CreateDirectory(work);
+
+        var current = Path.Combine(work, "01-split.pdf");
+        Split(job.SourcePdfPath, current, job.PageStart, job.PageEnd);
+
+        if (!job.Project.OcrMode.Equals("DISABLED", StringComparison.OrdinalIgnoreCase))
+            current = await RunOcrAsync(current, work, job.Project, ct);
+
+        if (job.Project.CompressionEnabled)
+            current = await CompressAsync(current, work, job.Project.CompressionProfile, ct);
+
+        if (job.Project.EmbedMetadata)
+            current = WritePdfMetadata(current, work, job);
+
+        if (job.Project.EmbedXmp)
+            current = await WriteXmpAsync(current, work, job, ct);
+
+        if (!job.Project.PdfAProfile.Equals("NONE", StringComparison.OrdinalIgnoreCase))
+        {
+            current = await ConvertPdfAAsync(current, work, job.Project.PdfAProfile, ct);
+            if (job.Project.RequirePdfAValidation) await ValidatePdfAAsync(current, ct);
+        }
+
+        var hash = await Sha256Async(current, ct);
+        Directory.CreateDirectory(Path.GetDirectoryName(destination)!);
+
+        if (File.Exists(destination))
+        {
+            var existingHash = await Sha256Async(destination, ct);
+            if (!existingHash.Equals(hash, StringComparison.OrdinalIgnoreCase))
+                throw new IOException($"El archivo destino ya existe con contenido distinto: {destination}");
+            return new ProcessResult(destination, hash, new FileInfo(destination).Length);
+        }
+
+        File.Move(current, destination);
+        try { Directory.Delete(work, true); } catch (Exception ex) { log.LogWarning(ex, "No fue posible borrar temporal {Work}", work); }
+        return new ProcessResult(destination, hash, new FileInfo(destination).Length);
+    }
+
+    private static void Split(string source, string output, int pageStart, int pageEnd)
+    {
+        using var input = PdfReader.Open(source, PdfDocumentOpenMode.Import);
+        if (pageStart < 1 || pageEnd > input.PageCount || pageEnd < pageStart)
+            throw new InvalidOperationException($"Rango {pageStart}-{pageEnd} inválido para PDF de {input.PageCount} páginas.");
+        using var doc = new PdfDocument();
+        for (var i = pageStart - 1; i <= pageEnd - 1; i++) doc.AddPage(input.Pages[i]);
+        doc.Save(output);
+    }
+
+    private async Task<string> RunOcrAsync(string input, string work, EffectiveProjectOptions p, CancellationToken ct)
+    {
+        var output = Path.Combine(work, "02-ocr.pdf");
+        var args = new List<string> { "--output-type", "pdf", "-l", p.OcrLanguage };
+        if (p.OcrMode.Equals("ALWAYS", StringComparison.OrdinalIgnoreCase)) args.Add("--force-ocr"); else args.Add("--skip-text");
+        if (p.AutoRotate) args.Add("--rotate-pages");
+        if (p.Deskew) args.Add("--deskew");
+        if (p.Clean) args.Add("--clean");
+        args.Add(input); args.Add(output);
+        var r = await runner.RunAsync(cfg["Tools:OcrMyPdf"] ?? "ocrmypdf", args, ct);
+        if (r.ExitCode != 0) throw new InvalidOperationException($"OCRmyPDF falló ({r.ExitCode}): {r.Stderr}\n{r.Stdout}");
+        return output;
+    }
+
+    private async Task<string> CompressAsync(string input, string work, string profile, CancellationToken ct)
+    {
+        var output = Path.Combine(work, "03-compressed.pdf");
+        var normalized = profile.ToLowerInvariant() is "screen" or "ebook" or "printer" or "prepress" ? profile.ToLowerInvariant() : "ebook";
+        var args = new[] { "-dBATCH", "-dNOPAUSE", "-sDEVICE=pdfwrite", $"-dPDFSETTINGS=/{normalized}", $"-sOutputFile={output}", input };
+        var r = await runner.RunAsync(cfg["Tools:Ghostscript"] ?? "gswin64c.exe", args, ct);
+        if (r.ExitCode != 0) throw new InvalidOperationException($"Ghostscript compresión falló ({r.ExitCode}): {r.Stderr}");
+        return output;
+    }
+
+    private static string WritePdfMetadata(string input, string work, LeaseResponse job)
+    {
+        var output = Path.Combine(work, "04-metadata.pdf");
+        using var doc = PdfReader.Open(input, PdfDocumentOpenMode.Modify);
+        var vars = TemplateRenderer.ToVariables(job);
+        Dictionary<string, string> map;
+        try { map = JsonSerializer.Deserialize<Dictionary<string, string>>(job.Project.MetadataMapJson) ?? new(); }
+        catch { map = new(); }
+
+        if (map.Count == 0)
+        {
+            doc.Info.Title = job.RecordKey;
+            doc.Info.Elements.SetString("/Producer", "Skaphe Document Exporter");
+        }
+        foreach (var kv in map)
+        {
+            if (!vars.TryGetValue(kv.Key, out var value) || string.IsNullOrWhiteSpace(value)) continue;
+            switch (kv.Value.ToLowerInvariant())
+            {
+                case "title": doc.Info.Title = value; break;
+                case "author": doc.Info.Author = value; break;
+                case "subject": doc.Info.Subject = value; break;
+                case "keywords": doc.Info.Keywords = value; break;
+                case "creator": doc.Info.Creator = value; break;
+                case "producer": doc.Info.Elements.SetString("/Producer", value); break;
+                default:
+                    var key = new string(kv.Value.Where(char.IsLetterOrDigit).ToArray());
+                    if (key.Length > 0) doc.Info.Elements.SetString("/Skaphe" + key, value);
+                    break;
+            }
+        }
+        if (string.IsNullOrWhiteSpace(doc.Info.Producer))
+            doc.Info.Elements.SetString("/Producer", "Skaphe Document Exporter");
+        doc.Save(output);
+        return output;
+    }
+
+    private async Task<string> WriteXmpAsync(string input, string work, LeaseResponse job, CancellationToken ct)
+    {
+        var output = Path.Combine(work, "05-xmp.pdf");
+        File.Copy(input, output, true);
+        var vars = TemplateRenderer.ToVariables(job);
+        Dictionary<string, string> map;
+        try { map = JsonSerializer.Deserialize<Dictionary<string, string>>(job.Project.MetadataMapJson) ?? new(); }
+        catch { map = new(); }
+
+        var args = new List<string> { "-overwrite_original" };
+        foreach (var kv in map)
+        {
+            if (!vars.TryGetValue(kv.Key, out var value) || string.IsNullOrWhiteSpace(value)) continue;
+            var tag = kv.Value.ToLowerInvariant() switch
+            {
+                "title" => "XMP-dc:Title",
+                "author" => "XMP-dc:Creator",
+                "subject" => "XMP-dc:Description",
+                "keywords" => "XMP-pdf:Keywords",
+                "creator" => "XMP-xmp:CreatorTool",
+                "producer" => "XMP-pdf:Producer",
+                _ => null
+            };
+            if (tag is not null) args.Add($"-{tag}={value}");
+        }
+        args.Add(output);
+        var r = await runner.RunAsync(cfg["Tools:ExifTool"] ?? "exiftool.exe", args, ct);
+        if (r.ExitCode != 0) throw new InvalidOperationException($"ExifTool XMP falló ({r.ExitCode}): {r.Stderr}");
+        return output;
+    }
+
+    private async Task<string> ConvertPdfAAsync(string input, string work, string profile, CancellationToken ct)
+    {
+        var level = profile.ToUpperInvariant() switch { "PDF/A-1B" => "1", "PDF/A-2B" => "2", "PDF/A-3B" => "3", _ => throw new InvalidOperationException($"Perfil PDF/A no soportado: {profile}") };
+        var def = cfg["Tools:PdfADefinitionFile"];
+        if (string.IsNullOrWhiteSpace(def) || !File.Exists(def))
+            throw new InvalidOperationException("PDF/A está habilitado pero Tools:PdfADefinitionFile no apunta a un pdfa_def.ps válido con OutputIntent/ICC.");
+        var output = Path.Combine(work, "06-pdfa.pdf");
+        var args = new[]
+        {
+            $"-dPDFA={level}", "-dBATCH", "-dNOPAUSE", "-dNOOUTERSAVE", "-sDEVICE=pdfwrite",
+            "-sProcessColorModel=DeviceRGB", "-sColorConversionStrategy=RGB", "-dPDFACompatibilityPolicy=1",
+            $"-sOutputFile={output}", def, input
+        };
+        var r = await runner.RunAsync(cfg["Tools:Ghostscript"] ?? "gswin64c.exe", args, ct);
+        if (r.ExitCode != 0) throw new InvalidOperationException($"Conversión PDF/A falló ({r.ExitCode}): {r.Stderr}\n{r.Stdout}");
+        return output;
+    }
+
+    private async Task ValidatePdfAAsync(string input, CancellationToken ct)
+    {
+        var r = await runner.RunAsync(cfg["Tools:VeraPdf"] ?? "verapdf.bat", new[] { "--format", "text", input }, ct);
+        var text = (r.Stdout + "\n" + r.Stderr).ToUpperInvariant();
+        if (r.ExitCode != 0 || (!text.Contains("PASS") && !text.Contains("COMPLIANT")))
+            throw new InvalidOperationException($"veraPDF no confirmó conformidad PDF/A. Exit={r.ExitCode}. {r.Stdout} {r.Stderr}");
+    }
+
+    private static async Task<string> Sha256Async(string path, CancellationToken ct)
+    {
+        await using var stream = File.OpenRead(path);
+        var hash = await SHA256.HashDataAsync(stream, ct);
+        return Convert.ToHexString(hash);
+    }
+}

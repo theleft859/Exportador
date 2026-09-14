@@ -1,0 +1,21 @@
+services:
+  postgres:
+    image: postgres:17
+    container_name: skaphe-exporter-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: skaphe_exporter
+      POSTGRES_USER: exporter
+      POSTGRES_PASSWORD: exporter_dev_password
+    ports:
+      - "5434:5432"
+    volumes:
+      - exporter_pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U exporter -d skaphe_exporter"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+volumes:
+  exporter_pgdata:
