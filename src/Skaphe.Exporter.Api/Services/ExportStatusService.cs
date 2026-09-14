@@ -23,10 +23,12 @@ public sealed class ExportStatusService(AppDbContext db)
         }
         else if (inProgress || export.CompletedJobs > 0 || export.FailedJobs > 0)
         {
+            export.CompletedAtUtc = null;
             export.Status = "PROCESSING";
         }
         else if (pending)
         {
+            export.CompletedAtUtc = null;
             export.Status = "QUEUED";
         }
         await db.SaveChangesAsync(ct);

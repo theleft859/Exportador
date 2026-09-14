@@ -82,3 +82,17 @@ El servidor entrega un snapshot suficiente para que el Worker no dependa de nuev
   }
 }
 ```
+
+## Contrato actualizado: dominio y leases
+
+Producción usa autenticación Windows para usuarios (véase SECURITY.md); X-API-Key solo funciona en Development explícito con una clave generada. X-Worker-Key identifica una credencial de agente configurada en Security:WorkerKeys.
+
+Cada respuesta de lease añade leaseToken (UUID). Renew, complete y fail requieren ese mismo leaseToken además de agentId. Cada nueva asignación genera otro token. Renew y complete rechazan asignaciones vencidas; una confirmación duplicada es idempotente solamente si coinciden propietario, token, ruta, tamaño y hash.
+
+- POST /api/v1/workers/jobs/{id}/renew: {agentId, leaseToken}.
+- POST /api/v1/workers/jobs/{id}/complete: {agentId, leaseToken, outputPath, sha256, outputBytes}.
+- POST /api/v1/workers/jobs/{id}/fail: {agentId, leaseToken, error, retryable}.
+- POST /api/v1/jobs/{id}/retry: solo FAILED; otros estados devuelven 409. Reinicia Attempts y elimina el token anterior.
+- GET /api/v1/audit: últimas 200 mutaciones auditadas.
+
+Las entradas inválidas devuelven 400; duplicados de índices únicos, 409; agente/clave inválidos, 401; falta de permisos o un origen no autorizado para mutaciones, 403.

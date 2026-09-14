@@ -38,9 +38,9 @@ public sealed class ExporterApiClient(HttpClient http, IConfiguration cfg)
         return await res.Content.ReadFromJsonAsync<LeaseResponse>(cancellationToken: ct);
     }
 
-    public async Task RenewAsync(Guid jobId, string agentId, CancellationToken ct)
+    public async Task RenewAsync(Guid jobId, string agentId, Guid leaseToken, CancellationToken ct)
     {
-        using var req = Request(HttpMethod.Post, $"/api/v1/workers/jobs/{jobId}/renew", JsonContent.Create(new RenewJobRequest(agentId)));
+        using var req = Request(HttpMethod.Post, $"/api/v1/workers/jobs/{jobId}/renew", JsonContent.Create(new RenewJobRequest(agentId, leaseToken)));
         using var res = await http.SendAsync(req, ct);
         res.EnsureSuccessStatusCode();
     }

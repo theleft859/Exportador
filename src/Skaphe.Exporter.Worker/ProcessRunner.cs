@@ -20,6 +20,7 @@ public sealed class ProcessRunner
         {
             using var p = new Process { StartInfo = psi };
             p.Start();
+            using var registration = ct.Register(() => { try { if (!p.HasExited) p.Kill(entireProcessTree: true); } catch (InvalidOperationException) { } });
             var stdoutTask = p.StandardOutput.ReadToEndAsync(ct);
             var stderrTask = p.StandardError.ReadToEndAsync(ct);
             await p.WaitForExitAsync(ct);

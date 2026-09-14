@@ -55,6 +55,7 @@ public sealed class IndexedRecord
 
 public sealed class ExportRequestEntity
 {
+    public string ProjectSnapshotJson { get; set; } = "";
     public Guid Id { get; set; } = Guid.NewGuid();
     public Guid ProjectId { get; set; }
     public Project Project { get; set; } = null!;
@@ -82,6 +83,7 @@ public sealed class ExportRecord
 
 public sealed class ExportJob
 {
+    public Guid? LeaseToken { get; set; }
     public Guid Id { get; set; } = Guid.NewGuid();
     public Guid ExportId { get; set; }
     public ExportRequestEntity Export { get; set; } = null!;
@@ -98,6 +100,16 @@ public sealed class ExportJob
     public DateTime CreatedAtUtc { get; set; } = DateTime.UtcNow;
     public DateTime? StartedAtUtc { get; set; }
     public DateTime? CompletedAtUtc { get; set; }
+}
+
+public sealed class AuditEvent
+{
+    public long Id { get; set; }
+    public DateTime AtUtc { get; set; } = DateTime.UtcNow;
+    public string Actor { get; set; } = "";
+    public string Action { get; set; } = "";
+    public string Resource { get; set; } = "";
+    public int StatusCode { get; set; }
 }
 
 public sealed class WorkerAgent

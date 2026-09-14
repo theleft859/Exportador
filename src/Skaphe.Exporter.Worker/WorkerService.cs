@@ -12,6 +12,7 @@ public sealed class WorkerService(
     private readonly string _hostname = Environment.MachineName;
     private string Version => cfg["Agent:Version"] ?? "0.1.0-mvp";
     private Task? _activeTask;
+    private CancellationTokenSource? _jobCancellation;
     private LeaseResponse? _activeJob;
     private string? _lastError;
 
@@ -19,7 +20,7 @@ public sealed class WorkerService(
     {
         _dataDirectory = ResolveDataDirectory();
         Directory.CreateDirectory(_dataDirectory);
-        _agentId = LoadOrCreateAgentId();
+        _agentId = cfg["Agent:Id"] ?? LoadOrCreateAgentId();
 
         while (!stoppingToken.IsCancellationRequested)
         {
@@ -47,6 +48,7 @@ public sealed class WorkerService(
             {
                 try { await _activeTask; } catch { /* error already reported inside ProcessActiveJob */ }
                 _activeTask = null; _activeJob = null;
+                _jobCancellation?.Dispose(); _jobCancellation = null;
             }
 
             if ((DateTime.UtcNow - lastHeartbeat).TotalSeconds >= heartbeatSeconds)
@@ -55,9 +57,11 @@ public sealed class WorkerService(
                 try
                 {
                     await api.HeartbeatAsync(new WorkerHeartbeatRequest(_agentId, _hostname, Version, snapshot.CpuFreePercent, snapshot.RamFreePercent, _activeTask is null ? 0 : 1, state, _lastError), stoppingToken);
-                    if (_activeJob is not null) await api.RenewAsync(_activeJob.JobId, _agentId, stoppingToken);
+                    if (_activeJob is not null) await api.RenewAsync(_activeJob.JobId, _agentId, _activeJob.LeaseToken, stoppingToken);
                     lastHeartbeat = DateTime.UtcNow;
                 }
+                catch (HttpRequestException ex) when (ex.StatusCode == System.Net.HttpStatusCode.Conflict)
+                { _jobCancellation?.Cancel(); log.LogWarning("Lease perdido: se cancela el procesamiento activo."); }
                 catch (Exception ex) { log.LogWarning(ex, "Heartbeat/renew falló"); }
             }
 
@@ -70,7 +74,8 @@ public sealed class WorkerService(
                     if (job is not null)
                     {
                         _activeJob = job;
-                        _activeTask = ProcessActiveJob(job, stoppingToken);
+                        _jobCancellation = CancellationTokenSource.CreateLinkedTokenSource(stoppingToken);
+                        _activeTask = ProcessActiveJob(job, _jobCancellation.Token);
                     }
                 }
                 catch (Exception ex)
@@ -90,7 +95,7 @@ public sealed class WorkerService(
         {
             log.LogInformation("Procesando Job {JobId} registro {Record} páginas {Start}-{End}", job.JobId, job.RecordKey, job.PageStart, job.PageEnd);
             var result = await processor.ProcessAsync(job, _dataDirectory, serviceToken);
-            await api.CompleteAsync(job.JobId, new CompleteJobRequest(_agentId, result.OutputPath, result.Sha256, result.OutputBytes), serviceToken);
+            await api.CompleteAsync(job.JobId, new CompleteJobRequest(_agentId, result.OutputPath, result.Sha256, result.OutputBytes, job.LeaseToken), serviceToken);
             _lastError = null;
             log.LogInformation("Job {JobId} completado: {Output}", job.JobId, result.OutputPath);
         }
@@ -99,7 +104,7 @@ public sealed class WorkerService(
         {
             _lastError = ex.Message;
             log.LogError(ex, "Job {JobId} falló", job.JobId);
-            try { await api.FailAsync(job.JobId, new FailJobRequest(_agentId, ex.ToString(), true), CancellationToken.None); }
+            try { await api.FailAsync(job.JobId, new FailJobRequest(_agentId, ex.ToString(), true, job.LeaseToken), CancellationToken.None); }
             catch (Exception reportEx) { log.LogError(reportEx, "No fue posible reportar fallo de Job {JobId}", job.JobId); }
         }
     }

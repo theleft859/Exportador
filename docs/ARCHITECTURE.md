@@ -116,3 +116,13 @@ Producción:
 - Vault/Secret Manager.
 - firma de binarios.
 - TLS obligatorio.
+
+## Revisión de consistencia (septiembre de 2026)
+
+Las mutaciones HTTP y el reaper comparten una transacción con pg_advisory_xact_lock, incluyendo lecturas de límites y escritura del resultado. La reserva no depende de memoria ni de un bloqueo exclusivo de una instancia .NET. Los GET permanecen concurrentes. Esto sustituye la limitación aproximada de MaxWorkers del diseño original, con el coste de serializar mutaciones del MVP.
+
+Cada asignación tiene LeaseToken y vencimiento; la renovación y las respuestas se validan contra ambos. La exportación guarda ProjectSnapshotJson además de los registros, y el lease usa esas opciones congeladas. Active del proyecto vigente sigue siendo un interruptor operativo para impedir nuevas asignaciones.
+
+El Worker publica bytes preparados y un recibo durable en la carpeta de salida, protegido con exclusión de archivo. Un reintento recupera los mismos bytes en lugar de regenerar fechas e identificadores PDF. No se sobrescriben destinos sin recibo o con otra huella.
+
+Persistencia administrada por migraciones EF. Autenticación corporativa implementada con Windows Negotiate y grupos, en lugar del OIDC contemplado inicialmente, según el requisito del usuario.

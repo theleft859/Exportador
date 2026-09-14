@@ -5,9 +5,9 @@ namespace Skaphe.Exporter.Worker;
 public sealed record WorkerRegisterRequest(string AgentId, string Hostname, string Version);
 public sealed record WorkerHeartbeatRequest(string AgentId, string Hostname, string Version, double CpuFreePercent, double RamFreePercent, int CurrentJobs, string Status, string? LastError);
 public sealed record WorkerLeaseRequest(string AgentId, double CpuFreePercent, double RamFreePercent);
-public sealed record RenewJobRequest(string AgentId);
-public sealed record CompleteJobRequest(string AgentId, string OutputPath, string Sha256, long OutputBytes);
-public sealed record FailJobRequest(string AgentId, string Error, bool Retryable = true);
+public sealed record RenewJobRequest(string AgentId, Guid LeaseToken);
+public sealed record CompleteJobRequest(string AgentId, string OutputPath, string Sha256, long OutputBytes, Guid LeaseToken);
+public sealed record FailJobRequest(string AgentId, string Error, bool Retryable, Guid LeaseToken);
 
 public sealed record EffectiveProjectOptions(
     Guid ProjectId,
@@ -37,7 +37,7 @@ public sealed record LeaseResponse(
     int PageStart,
     int PageEnd,
     JsonElement Metadata,
-    EffectiveProjectOptions Project);
+    EffectiveProjectOptions Project, Guid LeaseToken);
 
 public sealed record ResourceSnapshot(double CpuFreePercent, double RamFreePercent);
 public sealed record ProcessResult(string OutputPath, string Sha256, long OutputBytes);

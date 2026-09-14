@@ -1,7 +1,7 @@
 using System.Security.Cryptography;
 using System.Text.Json;
-using PdfSharpCore.Pdf;
-using PdfSharpCore.Pdf.IO;
+using PdfSharp.Pdf;
+using PdfSharp.Pdf.IO;
 
 namespace Skaphe.Exporter.Worker;
 
@@ -11,7 +11,23 @@ public sealed class PdfProcessor(IConfiguration cfg, ProcessRunner runner, ILogg
     {
         if (!File.Exists(job.SourcePdfPath)) throw new FileNotFoundException("No existe el PDF origen o el Worker no tiene acceso.", job.SourcePdfPath);
         var destination = TemplateRenderer.BuildOutputPath(job);
-        var work = Path.Combine(dataDirectory, "jobs", job.JobId.ToString("N"));
+        Directory.CreateDirectory(Path.GetDirectoryName(destination)!);
+        using var destinationLock = new FileStream(destination + ".lock", FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
+        var recipe = Convert.ToHexString(SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(JsonSerializer.Serialize(new
+        { job.JobId, job.ExportId, job.PageStart, job.PageEnd, job.RecordKey, job.BatchId, job.Metadata, job.Project, SourceHash = await Sha256Async(job.SourcePdfPath, ct) }))));
+        var receiptPath = destination + ".receipt.json";
+        var ready = destination + "." + job.JobId.ToString("N") + ".ready";
+        if (File.Exists(receiptPath))
+        {
+            var receipt = JsonSerializer.Deserialize<Receipt>(await File.ReadAllTextAsync(receiptPath, ct)) ?? throw new IOException("Recibo inválido.");
+            if (receipt.Recipe != recipe) throw new IOException("Destino reservado por una exportación o entrada diferente.");
+            var saved = File.Exists(destination) ? destination : ready;
+            if (!File.Exists(saved) || await Sha256Async(saved, ct) != receipt.Sha256) throw new IOException("El resultado persistido no coincide con el recibo.");
+            if (saved != destination) File.Move(ready, destination);
+            return new ProcessResult(destination, receipt.Sha256, new FileInfo(destination).Length);
+        }
+        if (File.Exists(destination)) throw new IOException("Destino existente sin recibo verificable; no se sobrescribe.");
+        var work = Path.Combine(dataDirectory, "jobs", job.JobId.ToString("N"), job.LeaseToken.ToString("N"));
         Directory.CreateDirectory(work);
 
         var current = Path.Combine(work, "01-split.pdf");
@@ -32,24 +48,29 @@ public sealed class PdfProcessor(IConfiguration cfg, ProcessRunner runner, ILogg
         if (!job.Project.PdfAProfile.Equals("NONE", StringComparison.OrdinalIgnoreCase))
         {
             current = await ConvertPdfAAsync(current, work, job.Project.PdfAProfile, ct);
-            if (job.Project.RequirePdfAValidation) await ValidatePdfAAsync(current, ct);
+            if (job.Project.RequirePdfAValidation) await ValidatePdfAAsync(current, job.Project.PdfAProfile, ct);
         }
 
         var hash = await Sha256Async(current, ct);
         Directory.CreateDirectory(Path.GetDirectoryName(destination)!);
 
-        if (File.Exists(destination))
-        {
-            var existingHash = await Sha256Async(destination, ct);
-            if (!existingHash.Equals(hash, StringComparison.OrdinalIgnoreCase))
-                throw new IOException($"El archivo destino ya existe con contenido distinto: {destination}");
-            return new ProcessResult(destination, hash, new FileInfo(destination).Length);
-        }
+        ct.ThrowIfCancellationRequested();
+        if (File.Exists(destination)) throw new IOException("El destino apareció durante el procesamiento; no se sobrescribe.");
 
-        File.Move(current, destination);
+        // Persist bytes and receipt before exposing the final PDF. A retry on another
+        // machine can recover the same bytes without running the pipeline again.
+        File.Copy(current, ready, true);
+        using (var durable = new FileStream(ready, FileMode.Open, FileAccess.Write, FileShare.None)) durable.Flush(true);
+        var receiptTemp = receiptPath + ".tmp";
+        await File.WriteAllTextAsync(receiptTemp, JsonSerializer.Serialize(new Receipt(recipe, hash)), ct);
+        using (var durable = new FileStream(receiptTemp, FileMode.Open, FileAccess.Write, FileShare.None)) durable.Flush(true);
+        File.Move(receiptTemp, receiptPath, true);
+        File.Move(ready, destination);
         try { Directory.Delete(work, true); } catch (Exception ex) { log.LogWarning(ex, "No fue posible borrar temporal {Work}", work); }
         return new ProcessResult(destination, hash, new FileInfo(destination).Length);
     }
+
+    private sealed record Receipt(string Recipe, string Sha256);
 
     private static void Split(string source, string output, int pageStart, int pageEnd)
     {
@@ -171,11 +192,12 @@ public sealed class PdfProcessor(IConfiguration cfg, ProcessRunner runner, ILogg
         return output;
     }
 
-    private async Task ValidatePdfAAsync(string input, CancellationToken ct)
+    private async Task ValidatePdfAAsync(string input, string profile, CancellationToken ct)
     {
-        var r = await runner.RunAsync(cfg["Tools:VeraPdf"] ?? "verapdf.bat", new[] { "--format", "text", input }, ct);
-        var text = (r.Stdout + "\n" + r.Stderr).ToUpperInvariant();
-        if (r.ExitCode != 0 || (!text.Contains("PASS") && !text.Contains("COMPLIANT")))
+        var flavour = profile.ToUpperInvariant() switch { "PDF/A-1B" => "1b", "PDF/A-2B" => "2b", "PDF/A-3B" => "3b", _ => throw new InvalidOperationException("Perfil PDF/A inválido.") };
+        var r = await runner.RunAsync(cfg["Tools:VeraPdf"] ?? "verapdf.bat", new[] { "--format", "xml", "--flavour", flavour, input }, ct);
+
+        if (r.ExitCode != 0 || !VeraPdfReport.IsCompliant(r.Stdout))
             throw new InvalidOperationException($"veraPDF no confirmó conformidad PDF/A. Exit={r.ExitCode}. {r.Stdout} {r.Stderr}");
     }
 

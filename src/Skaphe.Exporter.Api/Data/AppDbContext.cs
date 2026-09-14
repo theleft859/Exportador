@@ -5,6 +5,7 @@ namespace Skaphe.Exporter.Api.Data;
 
 public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(options)
 {
+    public DbSet<AuditEvent> AuditEvents => Set<AuditEvent>();
     public DbSet<Project> Projects => Set<Project>();
     public DbSet<IndexedRecord> IndexedRecords => Set<IndexedRecord>();
     public DbSet<ExportRequestEntity> Exports => Set<ExportRequestEntity>();

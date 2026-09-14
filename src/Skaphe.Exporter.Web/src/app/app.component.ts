@@ -1,5 +1,5 @@
 import { CommonModule } from '@angular/common';
-import { ChangeDetectorRef, Component, OnInit } from '@angular/core';
+import { ChangeDetectorRef, Component, OnInit, OnDestroy } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { ApiService } from './api.service';
 
@@ -12,8 +12,16 @@ type Tab = 'dashboard' | 'projects' | 'exports' | 'workers' | 'settings';
   templateUrl: './app.component.html',
   styleUrl: './app.component.css'
 })
-export class AppComponent implements OnInit {
+export class AppComponent implements OnInit, OnDestroy {
   tab: Tab = 'dashboard';
+  jobs: any[] = [];
+  selectedExport: any = null;
+  private timer?: ReturnType<typeof setInterval>;
+  ngOnDestroy(): void { if (this.timer) clearInterval(this.timer); }
+  async viewJobs(e: any): Promise<void> {
+    this.selectedExport = e;
+    await this.run(async () => { this.jobs = await this.api.get<any[]>(`/api/v1/exports/${e.id}/jobs`); });
+  }
   loading = false;
   error = '';
   message = '';
@@ -33,6 +41,7 @@ export class AppComponent implements OnInit {
     this.apiUrl = this.api.baseUrl;
     this.apiKey = this.api.apiKey;
     await this.refreshAll();
+    this.timer = setInterval(() => { if (!this.loading && !document.hidden) void this.refreshTab(); }, 10000);
   }
 
   emptyProject(): any {
@@ -66,6 +75,7 @@ export class AppComponent implements OnInit {
       if (this.tab === 'dashboard') this.dashboard = await this.api.get<any>('/api/v1/dashboard');
       if (this.tab === 'projects') this.projects = await this.api.get<any[]>('/api/v1/projects');
       if (this.tab === 'exports') this.exports = await this.api.get<any[]>('/api/v1/exports');
+      if (this.tab === 'exports' && this.selectedExport) this.jobs = await this.api.get<any[]>(`/api/v1/exports/${this.selectedExport.id}/jobs`);
       if (this.tab === 'workers') this.workers = await this.api.get<any[]>('/api/v1/workers');
     });
   }
@@ -94,13 +104,19 @@ export class AppComponent implements OnInit {
   }
 
   async retryJob(jobId: string): Promise<void> {
-    await this.run(async () => { await this.api.post(`/api/v1/jobs/${jobId}/retry`, {}); this.message = 'Job reencolado.'; });
+    await this.run(async () => {
+      await this.api.post(`/api/v1/jobs/${jobId}/retry`, {});
+      this.message = 'Job reencolado.';
+      if (this.selectedExport) this.jobs = await this.api.get<any[]>(`/api/v1/exports/${this.selectedExport.id}/jobs`);
+      this.exports = await this.api.get<any[]>('/api/v1/exports');
+    });
   }
 
   saveSettings(): void {
     this.api.baseUrl = this.apiUrl;
     this.api.apiKey = this.apiKey;
     this.message = 'Configuración local guardada.';
+    void this.refreshAll();
   }
 
   statusClass(status: string): string { return 'status ' + (status || '').toLowerCase().replaceAll('_', '-'); }

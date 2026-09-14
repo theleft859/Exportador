@@ -1,6 +1,6 @@
 param(
     [string]$ApiUrl = "http://localhost:5080",
-    [string]$ApiKey = "change-me-api-key",
+    [Parameter(Mandatory=$true)][string]$ApiKey,
     [Parameter(Mandatory=$true)][string]$SamplePdfPath,
     [Parameter(Mandatory=$true)][string]$OutputRoot
 )

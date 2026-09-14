@@ -14,6 +14,7 @@ public sealed class LeaseReaperService(IServiceScopeFactory scopes, IConfigurati
             {
                 using var scope = scopes.CreateScope();
                 var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+                await using var tx = await MutationLock.AcquireAsync(db, stoppingToken);
                 var status = scope.ServiceProvider.GetRequiredService<ExportStatusService>();
                 var maxAttempts = cfg.GetValue("Scheduler:MaxAttempts", 3);
                 var now = DateTime.UtcNow;
@@ -24,6 +25,7 @@ public sealed class LeaseReaperService(IServiceScopeFactory scopes, IConfigurati
                 {
                     affected.Add(job.ExportId);
                     job.LeaseOwnerAgentId = null;
+                    job.LeaseToken = null;
                     job.LeaseUntilUtc = null;
                     job.Error = "Lease vencido: el agente no confirmó el trabajo dentro del tiempo permitido.";
                     job.Status = job.Attempts >= maxAttempts ? "FAILED" : "PENDING";
@@ -37,6 +39,12 @@ public sealed class LeaseReaperService(IServiceScopeFactory scopes, IConfigurati
 
                 await db.SaveChangesAsync(stoppingToken);
                 foreach (var id in affected) await status.RefreshAsync(id, stoppingToken);
+                if (affected.Count > 0)
+                {
+                    db.AuditEvents.Add(new Domain.AuditEvent { Actor = "scheduler", Action = "LEASE_EXPIRED", Resource = string.Join(",", affected), StatusCode = 200 });
+                    await db.SaveChangesAsync(stoppingToken);
+                }
+                await tx.CommitAsync(stoppingToken);
             }
             catch (Exception ex) { log.LogError(ex, "Error ejecutando LeaseReaper"); }
 

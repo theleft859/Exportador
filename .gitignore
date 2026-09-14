@@ -9,6 +9,7 @@
 *.suo
 .env
 .local/
+**/appsettings.Local.json
 **/.angular/
 agent-id.txt
 samples/output/*

@@ -10,6 +10,8 @@ public sealed class LeaseService(AppDbContext db, IConfiguration cfg)
 {
     public async Task<LeaseResponse?> TryLeaseAsync(WorkerLeaseRequest request, CancellationToken ct)
     {
+        if (db.Database.CurrentTransaction is null)
+            throw new InvalidOperationException("A scheduler transaction is required.");
         var agent = await db.Workers.FirstOrDefaultAsync(x => x.Id == request.AgentId, ct);
         if (agent is null || !agent.Enabled) return null;
 
@@ -25,7 +27,8 @@ public sealed class LeaseService(AppDbContext db, IConfiguration cfg)
 
         foreach (var candidate in candidates)
         {
-            var project = candidate.Export.Project;
+            var project = JsonSerializer.Deserialize<Project>(candidate.Export.ProjectSnapshotJson)
+                ?? throw new InvalidOperationException("Missing project snapshot.");
             if (request.CpuFreePercent < project.MinCpuFreePercent || request.RamFreePercent < project.MinRamFreePercent) continue;
             if (activeForAgent >= project.MaxConcurrentJobsPerWorker) continue;
 
@@ -40,10 +43,12 @@ public sealed class LeaseService(AppDbContext db, IConfiguration cfg)
             var leaseMinutes = cfg.GetValue("Scheduler:LeaseMinutes", 10);
             var now = DateTime.UtcNow;
             var until = now.AddMinutes(leaseMinutes);
+            var token = Guid.NewGuid();
             var updated = await db.ExportJobs
                 .Where(x => x.Id == candidate.Id && x.Status == "PENDING")
                 .ExecuteUpdateAsync(s => s
                     .SetProperty(x => x.Status, "LEASED")
+                    .SetProperty(x => x.LeaseToken, token)
                     .SetProperty(x => x.LeaseOwnerAgentId, request.AgentId)
                     .SetProperty(x => x.LeaseUntilUtc, until)
                     .SetProperty(x => x.StartedAtUtc, now)
@@ -55,7 +60,8 @@ public sealed class LeaseService(AppDbContext db, IConfiguration cfg)
                 .Include(x => x.ExportRecord)
                 .FirstAsync(x => x.Id == candidate.Id, ct);
 
-            var options = ApplyOverrides(leased.Export.Project, leased.Export.OptionsJson);
+            await new ExportStatusService(db).RefreshAsync(leased.ExportId, ct);
+            var options = ApplyOverrides(project, leased.Export.OptionsJson);
             using var metadataDoc = JsonDocument.Parse(leased.ExportRecord.MetadataJson);
             return new LeaseResponse(
                 leased.Id,
@@ -66,7 +72,7 @@ public sealed class LeaseService(AppDbContext db, IConfiguration cfg)
                 leased.ExportRecord.PageStart,
                 leased.ExportRecord.PageEnd,
                 metadataDoc.RootElement.Clone(),
-                options);
+                options, token);
         }
         return null;
     }

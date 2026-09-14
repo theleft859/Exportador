@@ -1,90 +1,73 @@
-# Estado verificado — 14 de septiembre de 2026
+# Estado tras las nueve correcciones
 
-El proyecto es un MVP funcional en su flujo básico, todavía no preparado para producción. Se revisaron README, API, arquitectura, plan de proyecto, seguridad y plan de pruebas, y se contrastaron con API, Worker, frontend y scripts.
+Fecha: 14 de septiembre de 2026. Este informe sustituye el diagnóstico inicial, conservado en el historial Git.
 
-## Resultado de ejecución
+## Cambios y evidencia
 
-- API y Worker: `dotnet build --no-restore` correcto tras corregir cuatro errores de compilación. Persisten siete advertencias NuGet de vulnerabilidades en SixLabors.ImageSharp 1.0.4, dependencia transitiva.
-- Frontend: compilación de producción correcta con Angular 22.1 y Node 24.19.0 del runtime local. Node 22.22.0 instalado globalmente no satisface el mínimo de estos paquetes.
-- PostgreSQL 18: instancia de demostración dentro de `.local/postgres`, escucha exclusivamente en 127.0.0.1:5434. Docker no está instalado; el compose original usa PostgreSQL 17 y no se probó.
-- API en http://localhost:5080; consola en http://127.0.0.1:4200.
-- Worker registrado con telemetría real. Inicialmente no recibió trabajos por tener aproximadamente 30 % de RAM libre frente al mínimo de 50 % del proyecto.
-- Solo en el proyecto DEMO se bajó el mínimo de RAM a 20 %, manteniendo CPU mínima en 50 % y un trabajo simultáneo.
-- Exportación `25709474-29ed-4930-a47f-d16650b4b677`, lote SAMPLE-001: tres trabajos completados sin errores.
-- Se inspeccionaron los tres PDF de salida: dos páginas cada uno, título, asunto y expediente correctos; SHA-256 calculado independientemente coincide con la API.
-- La consola muestra SAMPLE-001 como COMPLETED, progreso 3 / 3 y cero fallidos.
+| Punto | Corrección | Verificación |
+| --- | --- | --- |
+| 1. Cadena PDF | PDFsharp 6.2.4 reemplaza PdfSharpCore; ImageSharp ya no es dependencia | Auditoría NuGet transitiva sin vulnerabilidades conocidas; split, metadata y hashes probados |
+| 2. Reintento | Solo FAILED; reinicia Attempts, token y fechas del intento | Agotamiento de 3 intentos, reencolado y rechazo de PENDING/LEASED/COMPLETED |
+| 3. Estado agregado | Actualizado dentro de la transacción del lease; limpia CompletedAtUtc al reabrir | PROCESSING durante el primer trabajo; reapertura de COMPLETED_WITH_ERRORS |
+| 4. Concurrencia | Transacción PostgreSQL y advisory lock compartido; token por asignación; vencimientos comprobados | 16 solicitudes simultáneas, una asignación; 8 confirmaciones repetidas; tokens antiguos rechazados; recuperación por reaper |
+| 5. Idempotencia | Recibo durable con huella de entrada/opciones y hash; archivo preparado y publicación por rename | Reintento desde otro directorio de Worker conserva bytes; recuperación entre recibo y publicación; rechazo de cambios y corrupción |
+| 6. veraPDF | XML estructurado, conformidad explícita y contadores de errores; perfil solicitado explícito | Casos positivos, negativos, incompletos, texto NON-COMPLIANT y DTD malicioso |
+| 7. Configuración congelada | ProjectSnapshotJson al crear la exportación, usado para opciones y límites | Editar OCR y RAM del proyecto no altera la exportación existente |
+| 8. Seguridad y datos | Windows Negotiate, RBAC por grupos, CORS explícito, claves por agente, secretos fuera de Git, validación y migración EF, auditoría transaccional | Pruebas de roles, validación, CORS, credenciales, auditoría; migración de base existente y nueva |
+| 9. Consola | Detalle de trabajos, errores, reintento de FAILED, refresco cada 10 s y navegación móvil legible | Compilación Angular, revisión de detalle real y viewport de 390 px |
 
-## Implementación y límites
+## Resultados
 
-| Área | Estado |
-| --- | --- |
-| Proyectos e indexación interna | Implementados; usados en la demo |
-| Conectores PostgreSQL/SQL Server externos | Código presente; no probados con bases externas |
-| Exportaciones, snapshot de registros y cola persistente | Funcionamiento básico verificado |
-| Leasing y recursos | Asignación y bloqueo por RAM observados; competencia multiagente y recuperación no ensayadas |
-| Split, nombres, metadata y SHA-256 | Verificados con tres documentos |
-| OCR, compresión, XMP, PDF/A y veraPDF | Integraciones presentes; no ejecutadas ni certificadas |
-| Dashboard, proyectos, exportaciones y agentes | Consola inicial disponible |
-| Detalle de trabajos y reintento en pantalla | Incompleto: existe método retryJob pero no vista/botón que lo use |
-| Seguridad empresarial y operación | OIDC, RBAC, secretos, observabilidad, HA y hardening pendientes |
-| QA | Existe plan; no hay suite automatizada ni proyectos de pruebas |
+- Build .NET: cero errores y advertencias.
+- 23 casos automatizados .NET pasan (15 documentales + 8 de autorización).
+- Regresión HTTP/PostgreSQL completa pasa en una base aislada nueva mediante scripts/test-integration.ps1.
+- EF no encuentra diferencias entre el modelo y la migración.
+- Angular compila. La consola local carga datos mediante proxy de desarrollo sin exponer la clave al navegador.
+- CORRECCIONES-001: exportación 4f457d0b-1a87-418c-803d-a3e0279a7045, 3/3 completados, resultados en samples/output/hardened.
 
-## Hallazgos prioritarios pendientes
+## Límites de la verificación
 
-1. Actualizar/reemplazar la cadena PDF que incorpora ImageSharp vulnerable y ejecutar regresión documental.
-2. Corregir reintento manual: el endpoint vuelve a PENDING sin reiniciar Attempts; al alcanzar MaxAttempts el scheduler no vuelve a asignarlo. También admite estados distintos de FAILED.
-3. Actualizar estado agregado al arrendar: LeaseService no llama a RefreshAsync, por lo que una exportación puede permanecer QUEUED durante el primer trabajo. RefreshAsync tampoco limpia CompletedAtUtc al reabrir una exportación.
-4. Hacer transaccionales las transiciones y límites: reaper, renew y complete pueden competir; los topes por agente/proyecto se consultan antes de asignar y pueden excederse con solicitudes simultáneas.
-5. Reforzar idempotencia: se regenera el PDF antes de comparar hashes con el destino; fechas/identificadores del PDF pueden cambiar y provocar conflicto tras una caída antes de confirmar complete.
-6. Validar veraPDF de forma estructurada: buscar la subcadena COMPLIANT puede aceptar NON-COMPLIANT. No asumir conformidad archivística con esta comprobación.
-7. Congelar también las opciones del proyecto al crear la exportación. Hoy se fotografía la indexación, pero el lease toma la configuración vigente del proyecto.
-8. Completar validación de entradas, autenticación corporativa, restricción CORS, gestión de secretos, migraciones EF y auditoría. Actualmente se usa EnsureCreated y claves de desarrollo.
-9. Completar consola de errores/reintentos, actualización periódica y navegación móvil: el CSS oculta el texto de botones por debajo de 1050 px sin proporcionar iconos separados.
+- Los permisos de los grupos se probaron con identidades de prueba. La negociación real Kerberos/NTLM, pertenencia de usuarios y políticas del navegador deben comprobarse en el servidor de dominio; no se crearon grupos ni se modificó Active Directory.
+- OCR, Ghostscript, ExifTool y el ejecutable real veraPDF no forman parte de esta prueba. El parser se verificó con informes estructurados; esto no certifica PDF/A de los resultados de la demo, que usa PDF/A deshabilitado.
+- El bloqueo PostgreSQL serializa todas las mutaciones, incluso entre instancias de API. Prioriza consistencia; no se ha medido su throughput a gran escala.
+- La auditoría persiste actor, método, recurso y resultado de mutaciones exitosas, junto con expiraciones de lease. No contiene cuerpos, claves ni SQL. No equivale a un archivo externo inmutable ni guarda diferencias de campos o todos los intentos denegados.
+- Los recibos y archivos .ready/.lock requieren ACL de la carpeta de salida. La recuperación se comprobó en disco local; validar comportamiento del NAS/SMB real antes de producción.
+- Exportaciones anteriores a esta versión reciben una copia de la configuración vigente durante la migración: no es posible reconstruir opciones históricas que el MVP no guardó.
 
-Estos hallazgos son revisión estática salvo donde se indica una prueba concreta. No se realizaron pruebas de carga, apagado de agentes, NAS intermitente, dos Workers concurrentes ni herramientas externas.
+## Acceso y operación
 
-## Cambios realizados para ejecutar
+Consola: http://127.0.0.1:4200. API: http://localhost:5080. La demo utiliza modo Development explícito y secretos en archivos appsettings.Local.json ignorados por Git, que no se publican. Producción usa Windows y no carga esos archivos.
 
-- Referencia Microsoft.Extensions.Http agregada al Worker.
-- Asignaciones a Producer de solo lectura sustituidas por escritura en el diccionario PDF.
-- Puerto de launchSettings alineado con README/Worker/frontend: 5080.
-- Dependencias Angular 22.2 inexistentes sustituidas por framework 22.1.6 y herramientas 22.1.8; TypeScript 6.0 y package-lock generado.
-- Eliminadas opciones TypeScript obsoletas baseUrl y downlevelIteration.
-- Notificación explícita a detección de cambios al finalizar operaciones asíncronas para actualizar la interfaz sin otro clic.
-- .gitignore ampliado para .local, .angular y .vs; base de datos y resultados quedan fuera de Git.
+Consulte SECURITY.md para los grupos y configuración de dominio, y TEST_PLAN.md para repetir las pruebas. No publique el servidor Angular de desarrollo. Para servir la consola corporativa desde la API, copie el contenido del directorio browser del build Angular al wwwroot de la API publicada; así ambas comparten origen.
 
-## Arranque posterior
+## Arranque después de las correcciones
 
-Desde la raíz, con .NET 10 y una versión Node compatible en PATH:
+Requiere PostgreSQL en ejecución, .NET 10 y Node compatible (se verificó Node 24.19). En este equipo la configuración local ya existe. Para una instalación nueva, ejecutar scripts/configure-development.ps1 con ConnectionString proporcionada desde una fuente segura; genera las claves y no sobrescribe configuración existente.
 
 ```powershell
-# Instancia local ya inicializada durante esta revisión:
-& 'C:/Program Files/PostgreSQL/18/bin/pg_ctl.exe' -D "$PWD/.local/postgres" -l "$PWD/.local/postgres.log" -o '-p 5434 -h 127.0.0.1' start
-
-# Terminal 1:
+# Terminal API (launchSettings usa Development):
 dotnet run --project src/Skaphe.Exporter.Api
 
-# Terminal 2:
-dotnet run --project src/Skaphe.Exporter.Worker -- --Agent:DataDirectory="$PWD/.local/worker"
+# Terminal Worker:
+$env:DOTNET_ENVIRONMENT='Development'
+dotnet run --project src/Skaphe.Exporter.Worker
 
-# Terminal 3:
+# Terminal consola:
 cd src/Skaphe.Exporter.Web
 npm ci
 npm start
 ```
 
-Alternativamente, en una instalación con Docker, `docker compose up -d postgres` ocupa el mismo puerto; no iniciar ambas bases simultáneamente.
+La consola usa el proxy local; no necesita introducir la clave. El proxy se limita al modo Development y el servidor Angular a 127.0.0.1. En producción no se usa este proxy: publicar el build de Angular en wwwroot de la API o configurar la URL corporativa y su CORS.
 
-La configuración de desarrollo ya contiene las claves de demostración. En la consola: API http://localhost:5080 y clave change-me-api-key. Los procesos iniciados en esta revisión son de desarrollo, no servicios Windows instalados.
-
-Para otra demo, `scripts/demo-seed.ps1 -SamplePdfPath <ruta absoluta PDF> -OutputRoot <carpeta nueva>` crea/reutiliza DEMO e inserta SAMPLE-001. Usar una salida nueva evita conflictos con documentos ya generados. En equipos que exigen firma, ejecutar el script según la política aprobada de la organización.
-
-Para detener: Ctrl+C en los procesos de API, Worker y frontend; para la base local:
+La base de demostración inicial se conserva en .local/postgres. Si está detenida:
 
 ```powershell
-& 'C:/Program Files/PostgreSQL/18/bin/pg_ctl.exe' -D "$PWD/.local/postgres" stop -m fast
+& 'C:/Program Files/PostgreSQL/18/bin/pg_ctl.exe' -D "$PWD/.local/postgres" -l "$PWD/.local/postgres.log" -o '-p 5434 -h 127.0.0.1' start
 ```
 
-## Repositorio
+Para revisar/aplicar migraciones use dotnet-ef 10.0.12. En este equipo está en .local/tools; el script SQL se genera con migrations script --idempotent. En producción no habilitar migración automática con la cuenta habitual del servicio.
 
-Git local inicializado en la raíz, rama main. No se ha creado ni publicado un remoto: no se indicó proveedor, cuenta u organización de destino.
+Prueba manual adicional: REINTENTO-UI falló por PDF ausente y agotó tres intentos. Se restauró el PDF, se pulsó Reintentar en la consola y terminó COMPLETED 1/1 con Attempts=1. El refresco periódico mostró el resultado sin otra acción. Los cinco botones de navegación se verificaron legibles en 390 px.
+
+Comprobación de dominio real: se inició una instancia temporal en modo Windows. El cliente PowerShell rechazó autenticar por HTTP local; no se deshabilitó esa protección. La instancia temporal se cerró. Verificar Kerberos/NTLM con el origen corporativo HTTPS.

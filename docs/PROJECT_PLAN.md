@@ -249,3 +249,6 @@ Jobs por Worker: 1
 ```
 
 En producción se recomienda usar promedio de CPU de 60 segundos y añadir detección de actividad del usuario. El MVP ya toma muestras y solo solicita nuevo trabajo cuando supera el umbral; la detección de inactividad humana queda para Sprint 7/9.
+
+## Revisión posterior al MVP
+Los nueve hallazgos del diagnóstico inicial se implementaron y verificaron según docs/STATUS.md. Seguridad corporativa cambió de OIDC a Windows Negotiate por requisito del usuario. La suite automatizada y las migraciones EF ya forman parte del repositorio; la certificación del entorno AD/NAS y el despliegue productivo siguen siendo actividades de infraestructura.

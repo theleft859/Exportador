@@ -1,6 +1,6 @@
 # Skaphe Document Exporter MVP
 
-Estado verificado y ejecución local: [docs/STATUS.md](docs/STATUS.md).
+Estado verificado y arranque actualizado: [docs/STATUS.md](docs/STATUS.md). La versión actual usa Windows/AD, claves locales generadas y migraciones EF; consulte ese documento antes de seguir los ejemplos históricos.
 
 Motor distribuido de exportación documental para dividir PDF indexados y procesarlos desde agentes Windows disponibles en la red corporativa.
 
@@ -63,7 +63,7 @@ NAS / carpeta destino
 - PostgreSQL
 - Angular 22.1 (Node.js 22.22.3+, 24.15+ o 26+; TypeScript 6.0)
 - Worker .NET ejecutable como servicio Windows
-- PdfSharpCore para extracción de páginas y metadata PDF
+- PDFsharp 6.2.4 para extracción de páginas y metadata PDF
 - OCRmyPDF/Tesseract para OCR
 - Ghostscript para compresión y PDF/A
 - ExifTool para XMP
@@ -96,13 +96,13 @@ curl http://localhost:5080/health
 Para los endpoints protegidos use:
 
 ```text
-X-API-Key: change-me-api-key
+X-API-Key: <clave de desarrollo generada>
 ```
 
 Los agentes usan:
 
 ```text
-X-Worker-Key: change-me-worker-key
+X-Worker-Key: <clave del agente>
 ```
 
 ### 3. Frontend
@@ -164,7 +164,7 @@ Ejemplo:
 
 ```http
 POST /api/v1/exports
-X-API-Key: change-me-api-key
+X-API-Key: <clave de desarrollo generada>
 Content-Type: application/json
 ```
 
@@ -287,4 +287,4 @@ El repositorio incluye un PDF de seis páginas en `samples/input/sample-batch.pd
 
 ## Pendientes para producción
 
-Consulte `docs/PROJECT_PLAN.md`. Los principales puntos son autenticación corporativa/OIDC, RBAC, cifrado de secretos, migraciones EF administradas, firma digital, actualizador centralizado del agente, métricas Prometheus/OpenTelemetry, pruebas de carga, hardening, almacenamiento objeto/NAS abstraído, HA de API y una cola dedicada opcional para escenarios de muy alto volumen.
+Consulte `docs/PROJECT_PLAN.md`. Los principales puntos son verificación de Windows/AD en el servidor, operación de secretos, firma digital, actualizador centralizado del agente, métricas Prometheus/OpenTelemetry, pruebas de carga, hardening, almacenamiento objeto/NAS abstraído, HA de API y una cola dedicada opcional para escenarios de muy alto volumen.

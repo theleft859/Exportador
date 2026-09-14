@@ -18,6 +18,8 @@ public sealed class ExportPlanner(AppDbContext db, IIndexSourceService indexSour
 
         if (request.Options is not null && !project.AllowApiOverrides)
             throw new InvalidOperationException("El proyecto no permite sobrescribir opciones desde la API.");
+        if (project.RequirePdfAValidation && (request.Options?.PdfAProfile ?? project.PdfAProfile).Equals("NONE", StringComparison.OrdinalIgnoreCase))
+            throw new InvalidOperationException("El proyecto requiere validación PDF/A; no se puede deshabilitar su perfil.");
 
         var rows = await indexSource.ReadAsync(project, request.BatchId, ct);
         if (rows.Count == 0) throw new InvalidOperationException("No se encontraron registros indexados para el lote.");
@@ -30,6 +32,7 @@ public sealed class ExportPlanner(AppDbContext db, IIndexSourceService indexSour
 
         var export = new ExportRequestEntity
         {
+            ProjectSnapshotJson = JsonSerializer.Serialize(project),
             ProjectId = project.Id,
             BatchId = request.BatchId,
             SourcePdfPath = request.SourcePdfPath,

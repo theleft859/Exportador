@@ -6,9 +6,9 @@ services:
     environment:
       POSTGRES_DB: skaphe_exporter
       POSTGRES_USER: exporter
-      POSTGRES_PASSWORD: exporter_dev_password
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Defina POSTGRES_PASSWORD en .env}
     ports:
-      - "5434:5432"
+      - "127.0.0.1:5434:5432"
     volumes:
       - exporter_pgdata:/var/lib/postgresql/data
     healthcheck:
