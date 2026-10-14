@@ -28,7 +28,7 @@ public static class TemplateRenderer
     public static string Render(string template, IReadOnlyDictionary<string, string> vars) =>
         Token.Replace(template ?? "", m => vars.TryGetValue(m.Groups[1].Value, out var v) ? v : "");
 
-    public static string BuildOutputPath(LeaseResponse job)
+    public static string BuildOutputPath(LeaseResponse job, string? rootOverride = null)
     {
         var vars = ToVariables(job);
         var folderRaw = Render(job.Project.FolderTemplate, vars).Replace('/', Path.DirectorySeparatorChar).Replace('\\', Path.DirectorySeparatorChar);
@@ -44,7 +44,7 @@ public static class TemplateRenderer
         var safeFile = SanitizeSegment(fileRaw);
         if (safeFile is "." or ".." || safeFile.Length == 0) throw new InvalidOperationException("Nombre de archivo inválido.");
 
-        var path = job.Project.OutputRoot;
+        var path = string.IsNullOrWhiteSpace(rootOverride) ? job.Project.OutputRoot : Path.Combine(rootOverride, job.ExportId.ToString("N"), job.JobId.ToString("N"));
         foreach (var segment in segments) path = Path.Combine(path, segment);
         return Path.Combine(path, safeFile);
     }

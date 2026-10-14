@@ -8,6 +8,9 @@ public sealed class Project
     public bool Active { get; set; } = true;
 
     public string OutputRoot { get; set; } = "";
+    public Guid? StorageProfileId { get; set; }
+    public StorageProfile? StorageProfile { get; set; }
+    public string? OutputRelativePath { get; set; }
     public string FolderTemplate { get; set; } = "{BATCH_ID}";
     public string FileNameTemplate { get; set; } = "{RECORD_KEY}.pdf";
 
@@ -41,6 +44,21 @@ public sealed class Project
     public DateTime UpdatedAtUtc { get; set; } = DateTime.UtcNow;
 }
 
+public sealed class StorageProfile
+{
+    public Guid Id { get; set; } = Guid.NewGuid();
+    public string Code { get; set; } = "";
+    public string Name { get; set; } = "";
+    public string StorageType { get; set; } = "SMB";
+    public string WindowsRoot { get; set; } = "";
+    public string LinuxRoot { get; set; } = "";
+    public string StagingRelativePath { get; set; } = "staging";
+    public string? CredentialRef { get; set; }
+    public bool Enabled { get; set; } = true;
+    public DateTime CreatedAtUtc { get; set; } = DateTime.UtcNow;
+    public DateTime UpdatedAtUtc { get; set; } = DateTime.UtcNow;
+}
+
 public sealed class IndexedRecord
 {
     public long Id { get; set; }
@@ -55,6 +73,8 @@ public sealed class IndexedRecord
 
 public sealed class ExportRequestEntity
 {
+    public string? CallbackUrl { get; set; }
+    public string? CallbackSecret { get; set; }
     public string ProjectSnapshotJson { get; set; } = "";
     public Guid Id { get; set; } = Guid.NewGuid();
     public Guid ProjectId { get; set; }
@@ -117,6 +137,7 @@ public sealed class WorkerAgent
     public string Id { get; set; } = "";
     public string Hostname { get; set; } = "";
     public string Version { get; set; } = "";
+    public string Platform { get; set; } = "Linux";
     public string? IpAddress { get; set; }
     public bool Enabled { get; set; } = true;
     public string Status { get; set; } = "AVAILABLE";

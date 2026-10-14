@@ -33,11 +33,12 @@ public sealed record ProjectUpsertRequest(
 public sealed record IndexRecordRequest(Guid ProjectId, string BatchId, string RecordKey, int PageStart, int PageEnd, JsonElement Metadata);
 
 public sealed record ExportOverrides(string? OcrMode, string? PdfAProfile, bool? EmbedMetadata, bool? EmbedXmp, bool? CompressionEnabled);
-public sealed record CreateExportRequest(Guid ProjectId, string BatchId, string SourcePdfPath, ExportOverrides? Options);
+public sealed record ExportDivisionRequest(string RecordKey, int PageStart, int PageEnd, JsonElement Metadata);
+public sealed record CreateExportRequest(Guid ProjectId, string BatchId, string SourcePdfPath, ExportOverrides? Options, List<ExportDivisionRequest>? Divisions = null, string? CallbackUrl = null, string? CallbackSecret = null);
 
-public sealed record WorkerRegisterRequest(string AgentId, string Hostname, string Version);
-public sealed record WorkerHeartbeatRequest(string AgentId, string Hostname, string Version, double CpuFreePercent, double RamFreePercent, int CurrentJobs, string Status, string? LastError);
-public sealed record WorkerLeaseRequest(string AgentId, double CpuFreePercent, double RamFreePercent);
+public sealed record WorkerRegisterRequest(string AgentId, string Hostname, string Version, string Platform = "Linux");
+public sealed record WorkerHeartbeatRequest(string AgentId, string Hostname, string Version, double CpuFreePercent, double RamFreePercent, int CurrentJobs, string Status, string? LastError, string Platform = "Linux");
+public sealed record WorkerLeaseRequest(string AgentId, double CpuFreePercent, double RamFreePercent, string Platform = "Linux");
 public sealed record RenewJobRequest(string AgentId, Guid LeaseToken);
 public sealed record CompleteJobRequest(string AgentId, string OutputPath, string Sha256, long OutputBytes, Guid LeaseToken);
 public sealed record FailJobRequest(string AgentId, string Error, bool Retryable, Guid LeaseToken);

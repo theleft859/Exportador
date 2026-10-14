@@ -2,9 +2,9 @@ using System.Text.Json;
 
 namespace Skaphe.Exporter.Worker;
 
-public sealed record WorkerRegisterRequest(string AgentId, string Hostname, string Version);
-public sealed record WorkerHeartbeatRequest(string AgentId, string Hostname, string Version, double CpuFreePercent, double RamFreePercent, int CurrentJobs, string Status, string? LastError);
-public sealed record WorkerLeaseRequest(string AgentId, double CpuFreePercent, double RamFreePercent);
+public sealed record WorkerRegisterRequest(string AgentId, string Hostname, string Version, string Platform = "Linux");
+public sealed record WorkerHeartbeatRequest(string AgentId, string Hostname, string Version, double CpuFreePercent, double RamFreePercent, int CurrentJobs, string Status, string? LastError, string Platform = "Linux");
+public sealed record WorkerLeaseRequest(string AgentId, double CpuFreePercent, double RamFreePercent, string Platform = "Linux");
 public sealed record RenewJobRequest(string AgentId, Guid LeaseToken);
 public sealed record CompleteJobRequest(string AgentId, string OutputPath, string Sha256, long OutputBytes, Guid LeaseToken);
 public sealed record FailJobRequest(string AgentId, string Error, bool Retryable, Guid LeaseToken);

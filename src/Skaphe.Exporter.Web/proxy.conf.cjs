@@ -8,7 +8,7 @@ if (config.Security?.Mode !== 'Development' || !config.Security?.ApiKey) {
 }
 module.exports = {
   '/api': {
-    target: 'http://localhost:5080',
+    target: 'http://localhost:5000',
     changeOrigin: false,
     headers: { 'X-API-Key': config.Security.ApiKey }
   }

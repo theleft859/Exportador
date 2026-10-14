@@ -17,7 +17,8 @@ public sealed class InputValidation : IEndpointFilter
             if (path is not null)
             {
                 var roots = cfg.GetSection(arg is ProjectUpsertRequest ? "Security:AllowedOutputRoots" : "Security:AllowedSourceRoots").Get<string[]>() ?? [];
-                if ((roots.Length > 0 || cfg["Security:Mode"] != "Development") && !roots.Any(root => WithinRoot(path, root)))
+                var normalized = MapPath(path, cfg);
+                if ((roots.Length > 0 || cfg["Security:Mode"] != "Development") && !roots.Any(root => WithinRoot(normalized, root)))
                     return Results.BadRequest(new { error = "PATH_NOT_ALLOWED" });
             }
             var agent = arg switch {
@@ -41,7 +42,7 @@ public sealed class InputValidation : IEndpointFilter
     public static string? Validate(object? value)
     {
         bool Text(string? s, int max = 256) => !string.IsNullOrWhiteSpace(s) && s.Length <= max && !s.Contains('\0');
-        bool PathOk(string? s) => Text(s, 2048) && Path.IsPathFullyQualified(s!);
+        bool PathOk(string? s) => Text(s, 2048) && (Path.IsPathFullyQualified(s!) || s!.StartsWith(@"\\", StringComparison.Ordinal));
         bool Percent(double n) => double.IsFinite(n) && n >= 0 && n <= 100;
         bool Choice(string? s, params string[] choices) => choices.Contains(s, StringComparer.OrdinalIgnoreCase);
         bool JsonObject(string? json) { try { using var d = JsonDocument.Parse(json ?? ""); return d.RootElement.ValueKind == JsonValueKind.Object; } catch { return false; } }
@@ -49,6 +50,8 @@ public sealed class InputValidation : IEndpointFilter
         {
             case ProjectUpsertRequest p:
                 if (p.IndexConnectionKey is null || p.IndexQuery is null) return "Clave de conexión y consulta deben ser cadenas.";
+                if (p.OutputRoot?.StartsWith(@"\\", StringComparison.Ordinal) == true)
+                    return "La ruta UNC de Windows no está disponible dentro del contenedor Linux. Monte el recurso SMB en el servidor y use /data/output.";
                 if (!Text(p.Code, 64) || !Text(p.Name) || !PathOk(p.OutputRoot) || !Text(p.FileNameTemplate) || p.FolderTemplate is null || p.FolderTemplate.Length > 1024) return "Código, nombre, ruta absoluta y plantillas válidas son obligatorios.";
                 if (!Choice(p.OcrMode, "DISABLED", "AUTO", "ALWAYS") || !Choice(p.PdfAProfile, "NONE", "PDF/A-1B", "PDF/A-2B", "PDF/A-3B") || !Choice(p.CompressionProfile, "screen", "ebook", "printer", "prepress")) return "Perfil documental inválido.";
                 if (!Regex.IsMatch(p.OcrLanguage ?? "", "^[a-zA-Z_]+(\\+[a-zA-Z_]+)*$")) return "Idioma OCR inválido.";
@@ -63,6 +66,12 @@ public sealed class InputValidation : IEndpointFilter
                 if (r.ProjectId == Guid.Empty || !Text(r.BatchId) || !Text(r.RecordKey) || r.PageStart < 1 || r.PageEnd < r.PageStart || r.Metadata.ValueKind != JsonValueKind.Object || r.Metadata.GetRawText().Length > 64000) return "Registro o rango de páginas inválido.";
                 break;
             case CreateExportRequest r:
+                if (r.Divisions is not null)
+                {
+                    if (r.Divisions.Count is < 1 or > 10000) return "divisions debe contener entre 1 y 10000 documentos.";
+                    if (r.Divisions.Any(d => d is null || !Text(d.RecordKey) || d.PageStart < 1 || d.PageEnd < d.PageStart || d.Metadata.ValueKind != JsonValueKind.Object || d.Metadata.GetRawText().Length > 64000)) return "División inválida: revisa recordKey, páginas y metadata.";
+                    if (r.Divisions.Select(d => d.RecordKey).Distinct(StringComparer.OrdinalIgnoreCase).Count() != r.Divisions.Count) return "recordKey debe ser único dentro de divisions.";
+                }
                 if (r.ProjectId == Guid.Empty || !Text(r.BatchId) || !PathOk(r.SourcePdfPath)) return "Proyecto, lote y PDF con ruta absoluta requeridos.";
                 if (r.Options?.OcrMode is { } ocr && !Choice(ocr, "DISABLED", "AUTO", "ALWAYS")) return "OCR inválido.";
                 if (r.Options?.PdfAProfile is { } pdfa && !Choice(pdfa, "NONE", "PDF/A-1B", "PDF/A-2B", "PDF/A-3B")) return "PDF/A inválido.";
@@ -74,6 +83,32 @@ public sealed class InputValidation : IEndpointFilter
             case CompleteJobRequest r when !Text(r.AgentId) || r.LeaseToken == Guid.Empty || !PathOk(r.OutputPath) || r.OutputBytes <= 0 || !Regex.IsMatch(r.Sha256 ?? "", "^[A-Fa-f0-9]{64}$"): return "Resultado inválido.";
             case FailJobRequest r when !Text(r.AgentId) || r.LeaseToken == Guid.Empty || !Text(r.Error, 64000): return "Fallo inválido.";
         }
+        return null;
+    }
+
+    private static string MapPath(string path, IConfiguration cfg)
+    {
+        foreach (var section in cfg.GetSection("PathMappings").GetChildren().OrderByDescending(x => x["From"]?.Length ?? 0))
+        {
+            var from = section["From"]; var to = section["To"];
+            if (!string.IsNullOrWhiteSpace(from) && !string.IsNullOrWhiteSpace(to) && path.StartsWith(from, StringComparison.OrdinalIgnoreCase))
+                return Path.Combine(to, path[from.Length..].TrimStart('/', '\\').Replace('\\', Path.DirectorySeparatorChar));
+        }
+        return path;
+    }
+
+    public static string? ValidatePdfMetadata(JsonElement metadata)
+    {
+        if (metadata.ValueKind != JsonValueKind.Object || !metadata.TryGetProperty("pdfMetadata", out var pdf) || pdf.ValueKind != JsonValueKind.Object || !pdf.TryGetProperty("native", out var native) || native.ValueKind != JsonValueKind.Object || !pdf.TryGetProperty("additional", out var additional) || additional.ValueKind != JsonValueKind.Object)
+            return "PDF_METADATA_REQUIRED: incluye metadata.pdfMetadata.native y additional.";
+        foreach (var p in native.EnumerateObject())
+        {
+            if (p.Name is not ("title" or "author" or "subject" or "keywords" or "creator" or "producer")) return $"Propiedad nativa no soportada: {p.Name}";
+            if (p.Name == "keywords" && p.Value.ValueKind == JsonValueKind.Array)
+            { if (p.Value.EnumerateArray().Any(v => v.ValueKind != JsonValueKind.String)) return "keywords debe contener textos."; }
+            else if (p.Value.ValueKind != JsonValueKind.String) return $"{p.Name} debe ser texto.";
+        }
+        if (additional.EnumerateObject().Any(p => p.Value.ValueKind != JsonValueKind.String)) return "Las propiedades adicionales deben contener texto.";
         return null;
     }
 }

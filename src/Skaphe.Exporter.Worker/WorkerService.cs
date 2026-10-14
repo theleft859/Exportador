@@ -11,6 +11,7 @@ public sealed class WorkerService(
     private string _dataDirectory = "";
     private readonly string _hostname = Environment.MachineName;
     private string Version => cfg["Agent:Version"] ?? "0.1.0-mvp";
+    private string Platform => cfg["Agent:Platform"] ?? (OperatingSystem.IsWindows() ? "Windows" : "Linux");
     private Task? _activeTask;
     private CancellationTokenSource? _jobCancellation;
     private LeaseResponse? _activeJob;
@@ -56,7 +57,7 @@ public sealed class WorkerService(
                 var state = _activeTask is not null ? "BUSY" : "AVAILABLE";
                 try
                 {
-                    await api.HeartbeatAsync(new WorkerHeartbeatRequest(_agentId, _hostname, Version, snapshot.CpuFreePercent, snapshot.RamFreePercent, _activeTask is null ? 0 : 1, state, _lastError), stoppingToken);
+                    await api.HeartbeatAsync(new WorkerHeartbeatRequest(_agentId, _hostname, Version, snapshot.CpuFreePercent, snapshot.RamFreePercent, _activeTask is null ? 0 : 1, state, _lastError, Platform), stoppingToken);
                     if (_activeJob is not null) await api.RenewAsync(_activeJob.JobId, _agentId, _activeJob.LeaseToken, stoppingToken);
                     lastHeartbeat = DateTime.UtcNow;
                 }
@@ -70,7 +71,7 @@ public sealed class WorkerService(
                 lastLeaseTry = DateTime.UtcNow;
                 try
                 {
-                    var job = await api.LeaseAsync(new WorkerLeaseRequest(_agentId, snapshot.CpuFreePercent, snapshot.RamFreePercent), stoppingToken);
+                    var job = await api.LeaseAsync(new WorkerLeaseRequest(_agentId, snapshot.CpuFreePercent, snapshot.RamFreePercent, Platform), stoppingToken);
                     if (job is not null)
                     {
                         _activeJob = job;
@@ -110,7 +111,7 @@ public sealed class WorkerService(
     }
 
     private async Task EnsureRegistered(CancellationToken ct) =>
-        await api.RegisterAsync(new WorkerRegisterRequest(_agentId, _hostname, Version), ct);
+        await api.RegisterAsync(new WorkerRegisterRequest(_agentId, _hostname, Version, Platform), ct);
 
     private string ResolveDataDirectory()
     {

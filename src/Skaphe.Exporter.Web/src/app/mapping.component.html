@@ -1,0 +1,34 @@
+<section>
+  <h2>Generador de configuración PostgreSQL</h2>
+  <p>Indica las columnas de tu vista para generar el INSERT de export_project_config. El SQL se ejecuta posteriormente en la base donde están las funciones genéricas.</p>
+  <div class="grid">
+    <label>Nombre del proyecto<input [(ngModel)]="projectName" placeholder="HOJAS DE VIDA"></label>
+    <label>ID del proyecto (UUID)<input [(ngModel)]="projectId" placeholder="6f775a1b-9e2d-4764-b9c1-c26abad7b7e3"></label>
+    <label>Esquema<input [(ngModel)]="schema"></label>
+    <label>Vista de origen<input [(ngModel)]="view"></label>
+    <label>Columna del expediente (batch)<input [(ngModel)]="batch"></label>
+    <label>Columna de orden<input [(ngModel)]="order"></label>
+    <label>Columna de la ruta completa al PDF<input [(ngModel)]="source"></label>
+    <label>Columna del nombre de documento<input [(ngModel)]="record"></label>
+    <label>Columna de página inicial<input [(ngModel)]="start"></label>
+    <label>Columna de página final<input [(ngModel)]="end"></label>
+  </div>
+</section>
+<section *ngFor="let group of groups; let gi=index">
+  <h2>{{group.name}}</h2>
+  <p>Selecciona columna, texto constante o lista de columnas. Para listas, separa los nombres con comas.</p>
+  <div class="row" *ngFor="let row of group.rows; let i=index">
+    <label>Propiedad<input *ngIf="gi!==1" [(ngModel)]="row.key"><select *ngIf="gi===1" [(ngModel)]="row.key"><option *ngFor="let key of ['title','author','subject','keywords','creator','producer']" [value]="key">{{key}}</option></select></label>
+    <label>Tomar de<select [(ngModel)]="row.mode"><option value="field">Columna</option><option value="text">Columna como texto</option><option value="constant">Texto constante</option><option *ngIf="row.key==='keywords'" value="fields">Lista de columnas</option></select></label>
+    <label>Columna o valor<input [(ngModel)]="row.value"></label>
+    <button (click)="group.rows.splice(i,1)" aria-label="Quitar propiedad">Quitar</button>
+  </div>
+  <button (click)="group.rows.push({key:'',mode:'field',value:''})">Agregar propiedad</button>
+</section>
+<section>
+  <h2>SQL generado</h2>
+  <p>La vista previa cambia al editar el formulario. El proyecto debe existir previamente en el exportador; la tabla export_project_config debe existir en PostgreSQL. Un INSERT duplicado dará conflicto.</p>
+  <div class="actions"><button (click)="copy()">Copiar SQL</button><button (click)="download()">Descargar .sql</button></div>
+  <p class="error" *ngIf="error">{{error}}</p><p role="status">{{notice}}</p>
+  <textarea aria-label="SQL generado" readonly rows="22" [value]="sql"></textarea>
+</section>

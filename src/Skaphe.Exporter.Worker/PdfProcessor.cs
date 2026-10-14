@@ -9,12 +9,14 @@ public sealed class PdfProcessor(IConfiguration cfg, ProcessRunner runner, ILogg
 {
     public async Task<ProcessResult> ProcessAsync(LeaseResponse job, string dataDirectory, CancellationToken ct)
     {
-        if (!File.Exists(job.SourcePdfPath)) throw new FileNotFoundException("No existe el PDF origen o el Worker no tiene acceso.", job.SourcePdfPath);
-        var destination = TemplateRenderer.BuildOutputPath(job);
+        var sourcePath = PathMapper.Translate(job.SourcePdfPath, cfg);
+        var stagingRoot = PathMapper.Translate(cfg["Storage:StagingRoot"] ?? "", cfg);
+        if (!File.Exists(sourcePath)) throw new FileNotFoundException("No existe el PDF origen o el Worker no tiene acceso.", sourcePath);
+        var destination = TemplateRenderer.BuildOutputPath(job, stagingRoot);
         Directory.CreateDirectory(Path.GetDirectoryName(destination)!);
         using var destinationLock = new FileStream(destination + ".lock", FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
         var recipe = Convert.ToHexString(SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(JsonSerializer.Serialize(new
-        { job.JobId, job.ExportId, job.PageStart, job.PageEnd, job.RecordKey, job.BatchId, job.Metadata, job.Project, SourceHash = await Sha256Async(job.SourcePdfPath, ct) }))));
+        { job.JobId, job.ExportId, job.PageStart, job.PageEnd, job.RecordKey, job.BatchId, job.Metadata, job.Project, SourceHash = await Sha256Async(sourcePath, ct) }))));
         var receiptPath = destination + ".receipt.json";
         var ready = destination + "." + job.JobId.ToString("N") + ".ready";
         if (File.Exists(receiptPath))
@@ -31,7 +33,7 @@ public sealed class PdfProcessor(IConfiguration cfg, ProcessRunner runner, ILogg
         Directory.CreateDirectory(work);
 
         var current = Path.Combine(work, "01-split.pdf");
-        Split(job.SourcePdfPath, current, job.PageStart, job.PageEnd);
+        Split(sourcePath, current, job.PageStart, job.PageEnd);
 
         if (!job.Project.OcrMode.Equals("DISABLED", StringComparison.OrdinalIgnoreCase))
             current = await RunOcrAsync(current, work, job.Project, ct);
@@ -48,7 +50,8 @@ public sealed class PdfProcessor(IConfiguration cfg, ProcessRunner runner, ILogg
         if (!job.Project.PdfAProfile.Equals("NONE", StringComparison.OrdinalIgnoreCase))
         {
             current = await ConvertPdfAAsync(current, work, job.Project.PdfAProfile, ct);
-            if (job.Project.RequirePdfAValidation) await ValidatePdfAAsync(current, job.Project.PdfAProfile, ct);
+            // A selected archival profile must be verified on the final converted file.
+            await ValidatePdfAAsync(current, job.Project.PdfAProfile, ct);
         }
 
         var hash = await Sha256Async(current, ct);
@@ -66,6 +69,12 @@ public sealed class PdfProcessor(IConfiguration cfg, ProcessRunner runner, ILogg
         using (var durable = new FileStream(receiptTemp, FileMode.Open, FileAccess.Write, FileShare.None)) durable.Flush(true);
         File.Move(receiptTemp, receiptPath, true);
         File.Move(ready, destination);
+        try
+        {
+            File.SetAttributes(receiptPath, File.GetAttributes(receiptPath) | FileAttributes.Hidden);
+            File.SetAttributes(destination + ".lock", File.GetAttributes(destination + ".lock") | FileAttributes.Hidden);
+        }
+        catch (Exception ex) { log.LogDebug(ex, "No fue posible ocultar archivos auxiliares de {Destination}", destination); }
         try { Directory.Delete(work, true); } catch (Exception ex) { log.LogWarning(ex, "No fue posible borrar temporal {Work}", work); }
         return new ProcessResult(destination, hash, new FileInfo(destination).Length);
     }
@@ -114,6 +123,21 @@ public sealed class PdfProcessor(IConfiguration cfg, ProcessRunner runner, ILogg
         Dictionary<string, string> map;
         try { map = JsonSerializer.Deserialize<Dictionary<string, string>>(job.Project.MetadataMapJson) ?? new(); }
         catch { map = new(); }
+
+        if (!job.Metadata.TryGetProperty("pdfMetadata", out var pdfMetadata) || pdfMetadata.ValueKind != JsonValueKind.Object || !pdfMetadata.TryGetProperty("native", out var native) || native.ValueKind != JsonValueKind.Object || !pdfMetadata.TryGetProperty("additional", out var additional) || additional.ValueKind != JsonValueKind.Object)
+            throw new InvalidOperationException("La metadata PDF es obligatoria: incluya pdfMetadata.native y pdfMetadata.additional.");
+
+        if (native.TryGetProperty("title", out var title)) doc.Info.Title = title.GetString() ?? string.Empty;
+        if (native.TryGetProperty("author", out var author)) doc.Info.Author = author.GetString() ?? string.Empty;
+        if (native.TryGetProperty("subject", out var subject)) doc.Info.Subject = subject.GetString() ?? string.Empty;
+        if (native.TryGetProperty("creator", out var creator)) doc.Info.Creator = creator.GetString() ?? string.Empty;
+        if (native.TryGetProperty("producer", out var producer)) doc.Info.Elements.SetString("/Producer", producer.GetString() ?? string.Empty);
+        if (native.TryGetProperty("keywords", out var keywords)) doc.Info.Keywords = keywords.ValueKind == JsonValueKind.Array ? string.Join(", ", keywords.EnumerateArray().Select(x => x.GetString()).Where(x => !string.IsNullOrWhiteSpace(x))) : keywords.GetString() ?? string.Empty;
+        foreach (var item in additional.EnumerateObject())
+        {
+            var key = new string(item.Name.Where(char.IsLetterOrDigit).ToArray());
+            if (key.Length > 0) doc.Info.Elements.SetString("/Skaphe" + key, item.Value.ToString());
+        }
 
         if (map.Count == 0)
         {

@@ -14,8 +14,10 @@ public static class ApiSecurity
     {
         var cfg = builder.Configuration;
         var mode = cfg["Security:Mode"] ?? "Windows";
-        if (mode != "Windows" && !(mode == "Development" && builder.Environment.IsDevelopment()))
-            throw new InvalidOperationException("Security:Mode must be Windows; Development is allowed only in Development environment.");
+        if (mode is not ("Windows" or "ApiKey") && !(mode == "Development" && builder.Environment.IsDevelopment()))
+            throw new InvalidOperationException("Security:Mode must be Windows, ApiKey, or Development only in Development.");
+        if (mode == "ApiKey" && (cfg["Security:ApiKey"]?.Length ?? 0) < 32)
+            throw new InvalidOperationException("ApiKey production requires Security:ApiKey of at least 32 characters.");
         if (mode == "Development" && ((cfg["Security:ApiKey"]?.Length ?? 0) < 32 || (cfg["Security:WorkerKey"]?.Length ?? 0) < 32))
             throw new InvalidOperationException("Development requires generated API and Worker keys of at least 32 characters.");
         if (cfg.GetSection("Security:WorkerKeys").GetChildren().Any(x => (x.Value?.Length ?? 0) < 32))
@@ -32,7 +34,7 @@ public static class ApiSecurity
         if (ctx.Request.Path == "/health" || ctx.Request.Method == "OPTIONS") { await next(ctx); return; }
         var cfg = ctx.RequestServices.GetRequiredService<IConfiguration>();
         var env = ctx.RequestServices.GetRequiredService<IHostEnvironment>();
-        if (!env.IsDevelopment() && !ctx.Request.IsHttps) { ctx.Response.StatusCode = 400; return; }
+        if (!env.IsDevelopment() && !ctx.Request.IsHttps && !ctx.Request.Headers.ContainsKey("X-Forwarded-Proto") && !cfg.GetValue("Security:AllowInsecureTransport", false)) { ctx.Response.StatusCode = 400; return; }
         var mutation = ctx.Request.Method is "POST" or "PUT" or "DELETE";
         // Explicit origins also protect Windows credentials against cross-site writes.
         if (mutation && ctx.Request.Headers.TryGetValue("Origin", out var origin) &&
@@ -49,7 +51,7 @@ public static class ApiSecurity
             ctx.Items["Actor"] = "worker:" + identity;
             ctx.Items["WorkerIdentity"] = identity;
         }
-        else if (cfg["Security:Mode"] == "Development")
+        else if (cfg["Security:Mode"] is "Development" or "ApiKey")
         {
             if (!Matches(ctx.Request.Headers["X-API-Key"].ToString(), cfg["Security:ApiKey"])) { ctx.Response.StatusCode = 401; return; }
             ctx.Items["Actor"] = "development-admin";

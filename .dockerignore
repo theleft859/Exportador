@@ -1,0 +1,12 @@
+.git
+.vs
+.vscode
+.local
+.pnpm-store
+**/bin
+**/obj
+**/node_modules
+**/dist
+samples/output
+*.user
+*.suo

@@ -6,7 +6,7 @@ using Skaphe.Exporter.Api.Domain;
 
 namespace Skaphe.Exporter.Api.Services;
 
-public sealed class ExportPlanner(AppDbContext db, IIndexSourceService indexSource)
+public sealed class ExportPlanner(AppDbContext db, IIndexSourceService indexSource, IConfiguration cfg)
 {
     public async Task<ExportRequestEntity> CreateAsync(CreateExportRequest request, CancellationToken ct)
     {
@@ -15,17 +15,29 @@ public sealed class ExportPlanner(AppDbContext db, IIndexSourceService indexSour
         if (!project.Active) throw new InvalidOperationException("El proyecto está inactivo.");
         if (string.IsNullOrWhiteSpace(request.BatchId)) throw new InvalidOperationException("batchId es obligatorio.");
         if (string.IsNullOrWhiteSpace(request.SourcePdfPath)) throw new InvalidOperationException("sourcePdfPath es obligatorio.");
+        var callbackUrl = request.CallbackUrl ?? cfg["Webhook:DefaultCallbackUrl"];
+        if (!string.IsNullOrWhiteSpace(callbackUrl) && (!Uri.TryCreate(callbackUrl, UriKind.Absolute, out var callback) || callback.Scheme is not ("http" or "https"))) throw new InvalidOperationException("callbackUrl debe ser una URL HTTP o HTTPS válida.");
 
         if (request.Options is not null && !project.AllowApiOverrides)
             throw new InvalidOperationException("El proyecto no permite sobrescribir opciones desde la API.");
         if (project.RequirePdfAValidation && (request.Options?.PdfAProfile ?? project.PdfAProfile).Equals("NONE", StringComparison.OrdinalIgnoreCase))
             throw new InvalidOperationException("El proyecto requiere validación PDF/A; no se puede deshabilitar su perfil.");
 
-        var rows = await indexSource.ReadAsync(project, request.BatchId, ct);
+        var validation = InputValidation.Validate(request);
+        if (validation is not null) throw new InvalidOperationException(validation);
+        IReadOnlyList<IndexRow> rows = request.Divisions is null
+            ? await indexSource.ReadAsync(project, request.BatchId, ct)
+            : request.Divisions.Select(d => new IndexRow(d.RecordKey, d.PageStart, d.PageEnd, d.Metadata.GetRawText())).ToList();
         if (rows.Count == 0) throw new InvalidOperationException("No se encontraron registros indexados para el lote.");
 
         foreach (var row in rows)
         {
+            if (request.Divisions is not null && (request.Options?.EmbedMetadata ?? project.EmbedMetadata))
+            {
+                using var metadata = JsonDocument.Parse(row.MetadataJson);
+                var error = InputValidation.ValidatePdfMetadata(metadata.RootElement);
+                if (error is not null) throw new InvalidOperationException($"{row.RecordKey}: {error}");
+            }
             if (row.PageStart <= 0 || row.PageEnd < row.PageStart)
                 throw new InvalidOperationException($"Rango inválido en registro {row.RecordKey}: {row.PageStart}-{row.PageEnd}");
         }
@@ -36,6 +48,8 @@ public sealed class ExportPlanner(AppDbContext db, IIndexSourceService indexSour
             ProjectId = project.Id,
             BatchId = request.BatchId,
             SourcePdfPath = request.SourcePdfPath,
+            CallbackUrl = callbackUrl,
+            CallbackSecret = request.CallbackSecret,
             OptionsJson = JsonSerializer.Serialize(request.Options ?? new ExportOverrides(null, null, null, null, null)),
             TotalJobs = rows.Count,
             Status = "QUEUED"

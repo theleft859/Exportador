@@ -15,7 +15,16 @@ public sealed class PdfRegressionTests
     {
         var id = Guid.NewGuid();
         return new(id, Guid.NewGuid(), "batch", Path.Combine(AppContext.BaseDirectory, "sample.pdf"), "doc", start, end,
-            JsonSerializer.SerializeToElement(new { EXPEDIENTE = "EXP-100", RADICADO = "RAD-001" }),
+            JsonSerializer.SerializeToElement(new
+            {
+                EXPEDIENTE = "EXP-100",
+                RADICADO = "RAD-001",
+                pdfMetadata = new
+                {
+                    native = new { title = "RAD-001" },
+                    additional = new { Expediente = "EXP-100" }
+                }
+            }),
             new(Guid.NewGuid(), "TEST", Path.Combine(Root, id.ToString()), "{EXPEDIENTE}", "{RADICADO}.pdf", "DISABLED", "spa", false, false, false, false, "ebook", "NONE", false, true, false, "{\"RADICADO\":\"Title\",\"EXPEDIENTE\":\"Expediente\"}"), Guid.NewGuid());
     }
     private static PdfProcessor Processor() => new(new ConfigurationBuilder().Build(), new(), NullLogger<PdfProcessor>.Instance);

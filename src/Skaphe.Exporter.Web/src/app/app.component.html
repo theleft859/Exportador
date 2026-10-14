@@ -10,14 +10,15 @@
       <button [class.active]="tab==='exports'" (click)="selectTab('exports')">⇄ Exportaciones</button>
       <button [class.active]="tab==='workers'" (click)="selectTab('workers')">◉ Agentes</button>
       <button [class.active]="tab==='settings'" (click)="selectTab('settings')">⚙ Configuración</button>
+      <button [class.active]="tab==='mapping'" (click)="selectTab('mapping')">⇆ Mapeo de datos</button>
     </nav>
     <div class="aside-foot">MVP 0.1 · Distribuido</div>
   </aside>
 
   <main>
-    <header>
-      <div><h1>{{ tab === 'dashboard' ? 'Centro de operación' : tab === 'projects' ? 'Proyectos' : tab === 'exports' ? 'Exportaciones' : tab === 'workers' ? 'Agentes de procesamiento' : 'Configuración local' }}</h1>
-      <p>Procesamiento documental distribuido y controlado por recursos.</p></div>
+    <header *ngIf="tab !== 'projects'">
+      <div><h1>{{ tab === 'dashboard' ? 'Dashboard' : tab === 'exports' ? 'Exportaciones' : tab === 'workers' ? 'Agentes de procesamiento' : tab === 'mapping' ? 'Mapeo de datos' : 'Configuración local' }}</h1>
+      <p *ngIf="tab!=='dashboard'">Procesamiento documental distribuido y controlado por recursos.</p></div>
       <button class="ghost" (click)="refreshTab()">Actualizar</button>
     </header>
 
@@ -25,24 +26,28 @@
     <div *ngIf="error" class="banner error">{{ error }}</div>
     <div *ngIf="message" class="banner ok">{{ message }}</div>
 
+    <div [style.display]="tab === 'mapping' ? 'block' : 'none'">
+      <app-mapping [projects]="projects"></app-mapping>
+    </div>
     <section *ngIf="tab==='dashboard'">
+      <div class="panel"><label>Proyecto<select [(ngModel)]="dashboardProject"><option value="">Todos los proyectos</option><option *ngFor="let p of projects" [value]="p.id">{{p.code}} — {{p.name}}</option></select></label></div>
+      <p *ngIf="!dashboard.exportStats" class="banner info">Reinicia la API para cargar las estadísticas del dashboard.</p>
       <div class="cards">
-        <article><span>Proyectos activos</span><strong>{{dashboard.projects || 0}}</strong></article>
-        <article><span>Exportaciones en proceso</span><strong>{{dashboard.exportsProcessing || 0}}</strong></article>
-        <article><span>Jobs pendientes</span><strong>{{dashboard.jobsPending || 0}}</strong></article>
-        <article><span>Workers online</span><strong>{{dashboard.workersOnline || 0}}</strong></article>
+        <article><span>Expedientes registrados</span><strong>{{expeditionTotal}}</strong></article>
+        <article><span>Procesados (incluye errores)</span><strong>{{processedTotal}}</strong></article>
+        <article><span>Completados sin errores</span><strong>{{stateCount('COMPLETED')}}</strong></article>
+        <article><span>En cola / procesando</span><strong>{{stateCount('QUEUED') + stateCount('PROCESSING')}}</strong></article>
       </div>
-      <div class="panel">
-        <div class="panel-title"><div><h2>Estado del motor</h2><p>Cola persistente y recursos disponibles.</p></div></div>
-        <div class="metrics">
-          <div><label>Jobs arrendados</label><b>{{dashboard.jobsLeased || 0}}</b></div>
-          <div><label>Jobs fallidos</label><b>{{dashboard.jobsFailed || 0}}</b></div>
-          <div><label>Exportaciones en cola</label><b>{{dashboard.exportsQueued || 0}}</b></div>
-          <div><label>Workers offline</label><b>{{dashboard.workersOffline || 0}}</b></div>
-        </div>
+      <div class="panel"><h2>Expedientes por estado</h2>
+        <div class="chart-row" *ngFor="let s of chartStates"><span>{{s.label}}</span><div class="chart-track"><div [style.background]="s.color" [style.width.%]="expeditionTotal ? stateCount(s.key)*100/expeditionTotal : 0"></div></div><strong>{{stateCount(s.key)}}</strong></div>
+      </div>
+      <div class="panel"><h2>Estados por proyecto</h2>
+        <div class="chart-legend"><span *ngFor="let s of chartStates"><i [style.background]="s.color"></i>{{s.label}}</span></div>
+        <div class="chart-row" *ngFor="let p of chartProjects"><span>{{p.name}}<small>{{p.code}}</small></span><div class="chart-track"><div *ngFor="let s of chartStates" [style.background]="s.color" [style.width.%]="stateCount(s.key,p.id)*100/maxProjectTotal" [title]="s.label + ': ' + stateCount(s.key,p.id)"></div></div><strong>{{projectTotal(p.id)}}</strong></div>
+        <p *ngIf="!expeditionTotal">No hay expedientes para esta selección.</p>
+        <p>Cada ejecución de exportación cuenta como un expediente. Las nuevas ejecuciones del mismo lote se cuentan por separado.</p>
       </div>
     </section>
-
     <section *ngIf="tab==='projects'">
       <div class="panel">
         <div class="panel-title"><div><h2>{{project.id ? 'Editar proyecto' : 'Nuevo proyecto'}}</h2><p>Reglas de salida y transformación PDF.</p></div><button class="ghost" (click)="newProject()">Nuevo</button></div>
@@ -60,12 +65,12 @@
         <div class="form-grid">
           <label>OCR<select [(ngModel)]="project.ocrMode"><option>DISABLED</option><option>AUTO</option><option>ALWAYS</option></select></label>
           <label>Idioma OCR<input [(ngModel)]="project.ocrLanguage"></label>
-          <label>PDF/A<select [(ngModel)]="project.pdfAProfile"><option>NONE</option><option>PDF/A-1B</option><option>PDF/A-2B</option><option>PDF/A-3B</option></select></label>
+          <label>Tipo de PDF de salida<select [(ngModel)]="project.pdfAProfile" (ngModelChange)="changePdfType()"><option value="NONE">PDF estándar — uso general</option><option value="PDF/A-1B">PDF/A-1b — conservación visual</option><option value="PDF/A-2B">PDF/A-2b — conservación documental</option><option value="PDF/A-3B">PDF/A-3b — conservación con capacidad de adjuntos</option><optgroup label="Requieren un motor adicional (no disponibles)"><option disabled>PDF/A-1a, 2a, 2u, 3a, 3u</option><option disabled>PDF/A-4, 4e, 4f</option><option disabled>PDF/UA-1, UA-2</option><option disabled>PDF/X-1a, X-3, X-4</option><option disabled>PDF 1.7 / 2.0 con versión de salida forzada</option></optgroup></select><small>El tipo se guarda con el proyecto y se congela al crear cada exportación.</small></label>
           <label>Compresión<select [(ngModel)]="project.compressionProfile"><option>screen</option><option>ebook</option><option>printer</option><option>prepress</option></select></label>
           <label class="check"><input type="checkbox" [(ngModel)]="project.embedMetadata"> Incrustar metadata</label>
           <label class="check"><input type="checkbox" [(ngModel)]="project.embedXmp"> XMP</label>
           <label class="check"><input type="checkbox" [(ngModel)]="project.compressionEnabled"> Comprimir</label>
-          <label class="check"><input type="checkbox" [(ngModel)]="project.requirePdfAValidation"> Validar PDF/A</label>
+          <div class="check">{{project.pdfAProfile === 'NONE' ? 'PDF estándar: sin certificación PDF/A.' : 'Validación PDF/A obligatoria: requiere Ghostscript, perfil ICC y veraPDF en el agente.'}}</div>
           <label class="check"><input type="checkbox" [(ngModel)]="project.autoRotate"> Auto rotar</label>
           <label class="check"><input type="checkbox" [(ngModel)]="project.deskew"> Deskew</label>
           <label class="check"><input type="checkbox" [(ngModel)]="project.clean"> Limpieza OCR</label>
@@ -83,8 +88,8 @@
 
       <div class="panel table-panel">
         <div class="panel-title"><div><h2>Proyectos configurados</h2><p>{{projects.length}} registros</p></div></div>
-        <table><thead><tr><th>Código</th><th>Nombre</th><th>OCR</th><th>PDF/A</th><th>CPU/RAM mín.</th><th></th></tr></thead>
-        <tbody><tr *ngFor="let p of projects"><td><b>{{p.code}}</b></td><td>{{p.name}}</td><td>{{p.ocrMode}}</td><td>{{p.pdfAProfile}}</td><td>{{p.minCpuFreePercent}}% / {{p.minRamFreePercent}}%</td><td><button class="link" (click)="editProject(p)">Editar</button></td></tr></tbody></table>
+        <table><thead><tr><th>Código</th><th>ID del proyecto (projectId)</th><th>Nombre</th><th>OCR</th><th>Tipo de PDF</th><th>CPU/RAM mín.</th><th></th></tr></thead>
+        <tbody><tr *ngFor="let p of projects"><td><b>{{p.code}}</b></td><td><input readonly [value]="p.id" [attr.aria-label]="'ID del proyecto ' + p.code" style="min-width:310px;font-family:monospace" (click)="$any($event.target).select()"></td><td>{{p.name}}</td><td>{{p.ocrMode}}</td><td>{{pdfTypeLabel(p.pdfAProfile)}}</td><td>{{p.minCpuFreePercent}}% / {{p.minRamFreePercent}}%</td><td><button class="link" (click)="editProject(p)">Editar</button></td></tr></tbody></table>
       </div>
     </section>
 
@@ -99,13 +104,16 @@
         <div class="actions"><button class="primary" (click)="createExport()">Crear exportación</button></div>
       </div>
       <div class="panel table-panel">
-        <table><thead><tr><th>Fecha</th><th>Proyecto</th><th>Lote</th><th>Estado</th><th>Progreso</th><th>Fallidos</th></tr></thead>
-        <tbody><tr *ngFor="let e of exports"><td>{{e.requestedAtUtc | date:'short'}}</td><td>{{e.project?.code}}</td><td><button class="link" (click)="viewJobs(e)">{{e.batchId}} — Ver trabajos</button></td><td><span [class]="statusClass(e.status)">{{e.status}}</span></td><td><div class="progress"><span [style.width.%]="pct(e)"></span></div><small>{{e.completedJobs}} / {{e.totalJobs}}</small></td><td>{{e.failedJobs}}</td></tr></tbody></table>
+        <div class="filters"><input [(ngModel)]="exportSearch" placeholder="Buscar lote o proyecto"><select [(ngModel)]="exportStatusFilter"><option value="ALL">Todos los estados</option><option value="QUEUED">En cola</option><option value="PROCESSING">Procesando</option><option value="COMPLETED">Completadas</option><option value="COMPLETED_WITH_ERRORS">Con errores</option><option value="FAILED">Fallidas</option><option value="CANCELLED">Canceladas</option></select><button class="ghost" (click)="clearExportFilters()">Limpiar filtros</button></div>
+        <table><thead><tr><th>Fecha</th><th>Proyecto</th><th>Lote</th><th>Estado</th><th>Progreso</th><th>Fallidos</th><th>Acción</th></tr></thead>
+        <tbody><tr *ngFor="let e of filteredExports"><td>{{e.requestedAtUtc | date:'short'}}</td><td>{{e.project?.code}}</td><td><button class="link" (click)="viewJobs(e)">{{e.batchId}} — Ver trabajos</button></td><td><span [class]="statusClass(e.status)">{{e.status}}</span></td><td><div class="progress"><span [style.width.%]="pct(e)"></span></div><small>{{e.completedJobs}} / {{e.totalJobs}}</small></td><td>{{e.failedJobs}}</td><td><button *ngIf="e.status==='QUEUED' || e.status==='PROCESSING'" class="ghost" [disabled]="loading" (click)="cancelExport(e)">Cancelar</button></td></tr></tbody></table>
+        <p *ngIf="!filteredExports.length">No hay ejecuciones que coincidan con el filtro.</p>
       </div>
     </section>
 
     <section *ngIf="tab==='exports' && selectedExport" class="panel table-panel" aria-label="Trabajos de la exportación">
       <div class="panel-title"><h2>Trabajos — {{selectedExport.batchId}}</h2><button class="ghost" (click)="selectedExport=null">Cerrar detalle</button></div>
+      <div class="detail-actions"><button class="ghost" [disabled]="loading" (click)="retryExport(selectedExport, 'failed')">Reintentar fallidos</button><button class="ghost" [disabled]="loading" (click)="retryExport(selectedExport, 'all')">Reprocesar expediente completo</button></div>
       <table><thead><tr><th>Registro</th><th>Páginas</th><th>Estado</th><th>Intentos</th><th>Resultado / error</th><th>Acción</th></tr></thead>
       <tbody><tr *ngFor="let j of jobs"><td>{{j.exportRecord?.recordKey}}</td><td>{{j.exportRecord?.pageStart}}–{{j.exportRecord?.pageEnd}}</td><td>{{j.status}}</td><td>{{j.attempts}}</td><td><span>{{j.outputPath}}</span><pre class="job-error" *ngIf="j.error">{{j.error}}</pre><small>{{j.sha256}}</small></td><td><button *ngIf="j.status==='FAILED'" class="ghost" [disabled]="loading" (click)="retryJob(j.id)">Reintentar</button></td></tr></tbody></table>
       <p *ngIf="!jobs.length">Sin trabajos.</p>
@@ -131,3 +139,6 @@
     </section>
   </main>
 </div>
+
+
+

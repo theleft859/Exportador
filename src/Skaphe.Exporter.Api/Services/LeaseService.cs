@@ -6,7 +6,7 @@ using Skaphe.Exporter.Api.Domain;
 
 namespace Skaphe.Exporter.Api.Services;
 
-public sealed class LeaseService(AppDbContext db, IConfiguration cfg)
+public sealed class LeaseService(AppDbContext db, IConfiguration cfg, ExportStatusService status)
 {
     public async Task<LeaseResponse?> TryLeaseAsync(WorkerLeaseRequest request, CancellationToken ct)
     {
@@ -29,6 +29,8 @@ public sealed class LeaseService(AppDbContext db, IConfiguration cfg)
         {
             var project = JsonSerializer.Deserialize<Project>(candidate.Export.ProjectSnapshotJson)
                 ?? throw new InvalidOperationException("Missing project snapshot.");
+            if (project.StorageProfileId is Guid storageId)
+                project.StorageProfile = await db.StorageProfiles.AsNoTracking().FirstOrDefaultAsync(x => x.Id == storageId, ct);
             if (request.CpuFreePercent < project.MinCpuFreePercent || request.RamFreePercent < project.MinRamFreePercent) continue;
             if (activeForAgent >= project.MaxConcurrentJobsPerWorker) continue;
 
@@ -60,7 +62,7 @@ public sealed class LeaseService(AppDbContext db, IConfiguration cfg)
                 .Include(x => x.ExportRecord)
                 .FirstAsync(x => x.Id == candidate.Id, ct);
 
-            await new ExportStatusService(db).RefreshAsync(leased.ExportId, ct);
+            await status.RefreshAsync(leased.ExportId, ct);
             var options = ApplyOverrides(project, leased.Export.OptionsJson);
             using var metadataDoc = JsonDocument.Parse(leased.ExportRecord.MetadataJson);
             return new LeaseResponse(

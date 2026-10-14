@@ -163,6 +163,12 @@ namespace Skaphe.Exporter.Api.Data.Migrations
                     b.Property<int>("CompletedJobs")
                         .HasColumnType("integer");
 
+                    b.Property<string>("CallbackSecret")
+                        .HasColumnType("text");
+
+                    b.Property<string>("CallbackUrl")
+                        .HasColumnType("text");
+
                     b.Property<int>("FailedJobs")
                         .HasColumnType("integer");
 

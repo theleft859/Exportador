@@ -7,6 +7,7 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
 {
     public DbSet<AuditEvent> AuditEvents => Set<AuditEvent>();
     public DbSet<Project> Projects => Set<Project>();
+    public DbSet<StorageProfile> StorageProfiles => Set<StorageProfile>();
     public DbSet<IndexedRecord> IndexedRecords => Set<IndexedRecord>();
     public DbSet<ExportRequestEntity> Exports => Set<ExportRequestEntity>();
     public DbSet<ExportRecord> ExportRecords => Set<ExportRecord>();
@@ -16,6 +17,8 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         modelBuilder.Entity<Project>().HasIndex(x => x.Code).IsUnique();
+        modelBuilder.Entity<StorageProfile>().HasIndex(x => x.Code).IsUnique();
+        modelBuilder.Entity<Project>().HasOne(x => x.StorageProfile).WithMany().HasForeignKey(x => x.StorageProfileId).OnDelete(DeleteBehavior.Restrict);
         modelBuilder.Entity<IndexedRecord>().HasIndex(x => new { x.ProjectId, x.BatchId, x.RecordKey }).IsUnique();
         modelBuilder.Entity<ExportJob>().HasIndex(x => new { x.Status, x.CreatedAtUtc });
         modelBuilder.Entity<ExportJob>().HasIndex(x => x.LeaseUntilUtc);

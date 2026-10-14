@@ -2,13 +2,14 @@ import { CommonModule } from '@angular/common';
 import { ChangeDetectorRef, Component, OnInit, OnDestroy } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { ApiService } from './api.service';
+import { MappingComponent } from './mapping.component';
 
-type Tab = 'dashboard' | 'projects' | 'exports' | 'workers' | 'settings';
+type Tab = 'dashboard' | 'projects' | 'exports' | 'workers' | 'settings' | 'mapping';
 
 @Component({
   selector: 'app-root',
   standalone: true,
-  imports: [CommonModule, FormsModule],
+  imports: [CommonModule, FormsModule, MappingComponent],
   templateUrl: './app.component.html',
   styleUrl: './app.component.css'
 })
@@ -26,8 +27,26 @@ export class AppComponent implements OnInit, OnDestroy {
   error = '';
   message = '';
   dashboard: any = {};
+  dashboardProject = '';
+  readonly chartStates = [
+    {key:'COMPLETED',label:'Completados',color:'#24844b'},
+    {key:'COMPLETED_WITH_ERRORS',label:'Con errores',color:'#d58a16'},
+    {key:'FAILED',label:'Fallidos',color:'#c74747'},
+    {key:'PROCESSING',label:'Procesando',color:'#346bba'},
+    {key:'QUEUED',label:'En cola',color:'#8393aa'},
+    {key:'CANCELLED',label:'Cancelados',color:'#8a689f'}
+  ];
+  get dashboardStats(): any[] { return (this.dashboard.exportStats || []).filter((r:any) => !this.dashboardProject || r.projectId === this.dashboardProject); }
+  stateCount(status: string, projectId?: string): number { return this.dashboardStats.filter(r=>r.status===status && (!projectId || r.projectId===projectId)).reduce((sum,r)=>sum+r.count,0); }
+  get expeditionTotal(): number { return this.dashboardStats.reduce((sum,r)=>sum+r.count,0); }
+  get processedTotal(): number { return ['COMPLETED','COMPLETED_WITH_ERRORS','FAILED'].reduce((sum,s)=>sum+this.stateCount(s),0); }
+  get chartProjects(): any[] { return this.projects.filter(p=>!this.dashboardProject || p.id===this.dashboardProject); }
+  projectTotal(id: string): number { return this.dashboardStats.filter(r=>r.projectId===id).reduce((sum,r)=>sum+r.count,0); }
+  get maxProjectTotal(): number { return Math.max(1,...this.chartProjects.map(p=>this.projectTotal(p.id))); }
   projects: any[] = [];
   exports: any[] = [];
+  exportStatusFilter = 'ALL';
+  exportSearch = '';
   workers: any[] = [];
   apiUrl = '';
   apiKey = '';
@@ -47,7 +66,8 @@ export class AppComponent implements OnInit, OnDestroy {
   emptyProject(): any {
     return {
       code: '', name: '', active: true,
-      outputRoot: 'D:\\Exportaciones', folderTemplate: '{EXPEDIENTE}\\{TIPO_DOCUMENTAL}', fileNameTemplate: '{RADICADO}_{TIPO_DOCUMENTAL}.pdf',
+      // Production containers run on Linux; the host SMB share is mounted at /data/output.
+      outputRoot: '/data/output', folderTemplate: '{EXPEDIENTE}/{TIPO_DOCUMENTAL}', fileNameTemplate: '{RADICADO}_{TIPO_DOCUMENTAL}.pdf',
       indexSourceType: 'Internal', indexConnectionKey: '', indexQuery: '',
       ocrMode: 'AUTO', ocrLanguage: 'spa', autoRotate: true, deskew: true, clean: true,
       compressionEnabled: false, compressionProfile: 'ebook',
@@ -73,7 +93,7 @@ export class AppComponent implements OnInit, OnDestroy {
   async refreshTab(): Promise<void> {
     await this.run(async () => {
       if (this.tab === 'dashboard') this.dashboard = await this.api.get<any>('/api/v1/dashboard');
-      if (this.tab === 'projects') this.projects = await this.api.get<any[]>('/api/v1/projects');
+      if (this.tab === 'projects' || this.tab === 'mapping') this.projects = await this.api.get<any[]>('/api/v1/projects');
       if (this.tab === 'exports') this.exports = await this.api.get<any[]>('/api/v1/exports');
       if (this.tab === 'exports' && this.selectedExport) this.jobs = await this.api.get<any[]>(`/api/v1/exports/${this.selectedExport.id}/jobs`);
       if (this.tab === 'workers') this.workers = await this.api.get<any[]>('/api/v1/workers');
@@ -82,10 +102,13 @@ export class AppComponent implements OnInit, OnDestroy {
 
   editProject(p: any): void { this.project = structuredClone(p); window.scrollTo({ top: 0, behavior: 'smooth' }); }
   newProject(): void { this.project = this.emptyProject(); }
+  changePdfType(): void { this.project.requirePdfAValidation = this.project.pdfAProfile !== 'NONE'; }
+  pdfTypeLabel(value: string): string { return value === 'NONE' ? 'PDF estándar' : value.replace(/B$/, 'b'); }
 
   async saveProject(): Promise<void> {
     await this.run(async () => {
       const body = { ...this.project }; delete body.id; delete body.createdAtUtc; delete body.updatedAtUtc;
+      body.requirePdfAValidation = body.pdfAProfile !== 'NONE';
       if (this.project.id) await this.api.put(`/api/v1/projects/${this.project.id}`, body);
       else await this.api.post('/api/v1/projects', body);
       this.message = 'Proyecto guardado.';
@@ -112,6 +135,28 @@ export class AppComponent implements OnInit, OnDestroy {
     });
   }
 
+  async retryExport(e: any, mode: 'failed' | 'all'): Promise<void> {
+    await this.run(async () => {
+      await this.api.post(`/api/v1/exports/${e.id}/retry?mode=${mode}`, {});
+      this.message = mode === 'all' ? 'Expediente reprocesado.' : 'Trabajos fallidos reencolados.';
+      this.exports = await this.api.get<any[]>('/api/v1/exports');
+      this.jobs = await this.api.get<any[]>(`/api/v1/exports/${e.id}/jobs`);
+      this.selectedExport = { ...e, status: 'QUEUED' };
+    });
+  }
+
+  async cancelExport(e: any): Promise<void> {
+    await this.run(async () => {
+      await this.api.post(`/api/v1/exports/${e.id}/cancel`, {});
+      this.message = 'Exportación cancelada.';
+      this.exports = await this.api.get<any[]>('/api/v1/exports');
+      if (this.selectedExport?.id === e.id) {
+        this.selectedExport = { ...this.selectedExport, status: 'CANCELLED' };
+        this.jobs = await this.api.get<any[]>(`/api/v1/exports/${e.id}/jobs`);
+      }
+    });
+  }
+
   saveSettings(): void {
     this.api.baseUrl = this.apiUrl;
     this.api.apiKey = this.apiKey;
@@ -121,6 +166,13 @@ export class AppComponent implements OnInit, OnDestroy {
 
   statusClass(status: string): string { return 'status ' + (status || '').toLowerCase().replaceAll('_', '-'); }
   pct(e: any): number { return !e.totalJobs ? 0 : Math.round(((e.completedJobs || 0) + (e.failedJobs || 0)) * 100 / e.totalJobs); }
+  get filteredExports(): any[] {
+    const q = this.exportSearch.trim().toLowerCase();
+    return this.exports.filter(e =>
+      (this.exportStatusFilter === 'ALL' || e.status === this.exportStatusFilter) &&
+      (!q || `${e.batchId} ${e.project?.code || ''} ${e.project?.name || ''}`.toLowerCase().includes(q)));
+  }
+  clearExportFilters(): void { this.exportStatusFilter = 'ALL'; this.exportSearch = ''; }
 
   private async run(fn: () => Promise<void>): Promise<void> {
     this.loading = true; this.error = ''; this.message = '';
