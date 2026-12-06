@@ -65,7 +65,7 @@
         <div class="form-grid">
           <label>OCR<select [(ngModel)]="project.ocrMode"><option>DISABLED</option><option>AUTO</option><option>ALWAYS</option></select></label>
           <label>Idioma OCR<input [(ngModel)]="project.ocrLanguage"></label>
-          <label>Tipo de PDF de salida<select [(ngModel)]="project.pdfAProfile" (ngModelChange)="changePdfType()"><option value="NONE">PDF estándar — uso general</option><option value="PDF/A-1B">PDF/A-1b — conservación visual</option><option value="PDF/A-2B">PDF/A-2b — conservación documental</option><option value="PDF/A-3B">PDF/A-3b — conservación con capacidad de adjuntos</option><optgroup label="Requieren un motor adicional (no disponibles)"><option disabled>PDF/A-1a, 2a, 2u, 3a, 3u</option><option disabled>PDF/A-4, 4e, 4f</option><option disabled>PDF/UA-1, UA-2</option><option disabled>PDF/X-1a, X-3, X-4</option><option disabled>PDF 1.7 / 2.0 con versión de salida forzada</option></optgroup></select><small>El tipo se guarda con el proyecto y se congela al crear cada exportación.</small></label>
+          <label>Tipo de PDF de salida<select [(ngModel)]="project.pdfAProfile" (ngModelChange)="changePdfType()"><option value="NONE">PDF estándar — uso general</option><option value="PDF/A-1B">PDF/A-1b — conservación visual</option><option value="PDF/A-2B">PDF/A-2b — conservación documental</option><option value="PDF/A-2U">PDF/A-2u — conservación con Unicode</option><option value="PDF/A-3B">PDF/A-3b — conservación con capacidad de adjuntos</option><optgroup label="Requieren un motor adicional (no disponibles)"><option disabled>PDF/A-1a, 2a, 3a, 3u</option><option disabled>PDF/A-4, 4e, 4f</option><option disabled>PDF/UA-1, UA-2</option><option disabled>PDF/X-1a, X-3, X-4</option><option disabled>PDF 1.7 / 2.0 con versión de salida forzada</option></optgroup></select><small>El tipo se guarda con el proyecto y se congela al crear cada exportación.</small></label>
           <label>Compresión<select [(ngModel)]="project.compressionProfile"><option>screen</option><option>ebook</option><option>printer</option><option>prepress</option></select></label>
           <label class="check"><input type="checkbox" [(ngModel)]="project.embedMetadata"> Incrustar metadata</label>
           <label class="check"><input type="checkbox" [(ngModel)]="project.embedXmp"> XMP</label>
@@ -75,6 +75,7 @@
           <label class="check"><input type="checkbox" [(ngModel)]="project.deskew"> Deskew</label>
           <label class="check"><input type="checkbox" [(ngModel)]="project.clean"> Limpieza OCR</label>
           <label class="wide">Mapeo metadata JSON<textarea [(ngModel)]="project.metadataMapJson" rows="3"></textarea></label>
+          <label class="wide">Perfil del paquete documental<textarea [(ngModel)]="project.deliveryProfileJson" rows="4" placeholder='{"emitManifest":true,"emitMetadataJson":true,"emitMetadataXml":false,"requiredMetadata":[]}'></textarea><small>Configura manifiesto, metadata JSON/XML, texto, calidad, excepciones y campos obligatorios por proyecto.</small></label>
         </div>
         <h3>Recursos</h3>
         <div class="form-grid four">
@@ -114,8 +115,8 @@
     <section *ngIf="tab==='exports' && selectedExport" class="panel table-panel" aria-label="Trabajos de la exportación">
       <div class="panel-title"><h2>Trabajos — {{selectedExport.batchId}}</h2><button class="ghost" (click)="selectedExport=null">Cerrar detalle</button></div>
       <div class="detail-actions"><button class="ghost" [disabled]="loading" (click)="retryExport(selectedExport, 'failed')">Reintentar fallidos</button><button class="ghost" [disabled]="loading" (click)="retryExport(selectedExport, 'all')">Reprocesar expediente completo</button></div>
-      <table><thead><tr><th>Registro</th><th>Páginas</th><th>Estado</th><th>Intentos</th><th>Resultado / error</th><th>Acción</th></tr></thead>
-      <tbody><tr *ngFor="let j of jobs"><td>{{j.exportRecord?.recordKey}}</td><td>{{j.exportRecord?.pageStart}}–{{j.exportRecord?.pageEnd}}</td><td>{{j.status}}</td><td>{{j.attempts}}</td><td><span>{{j.outputPath}}</span><pre class="job-error" *ngIf="j.error">{{j.error}}</pre><small>{{j.sha256}}</small></td><td><button *ngIf="j.status==='FAILED'" class="ghost" [disabled]="loading" (click)="retryJob(j.id)">Reintentar</button></td></tr></tbody></table>
+      <table><thead><tr><th>Registro</th><th>Páginas</th><th>Estado</th><th>Agente</th><th>Inicio</th><th>Intentos</th><th>Resultado / error</th><th>Acción</th></tr></thead>
+      <tbody><tr *ngFor="let j of jobs"><td>{{j.exportRecord?.recordKey}}</td><td>{{j.exportRecord?.pageStart}}–{{j.exportRecord?.pageEnd}}</td><td>{{j.status}}</td><td><strong>{{j.worker?.hostname || j.leaseOwnerAgentId || 'Sin asignar'}}</strong><small *ngIf="j.worker">{{j.worker.id}} · {{j.worker.version}}</small></td><td>{{j.startedAtUtc | date:'short'}}</td><td>{{j.attempts}}</td><td><span>{{j.outputPath}}</span><pre class="job-error" *ngIf="j.error">{{j.error}}</pre><small>{{j.sha256}}</small></td><td><button *ngIf="j.status==='FAILED'" class="ghost" [disabled]="loading" (click)="retryJob(j.id)">Reintentar</button></td></tr></tbody></table>
       <p *ngIf="!jobs.length">Sin trabajos.</p>
     </section>
     <section *ngIf="tab==='workers'">
@@ -124,8 +125,8 @@
         <article><span>Offline</span><strong>{{dashboard.workersOffline || 0}}</strong></article>
       </div>
       <div class="panel table-panel">
-        <table><thead><tr><th>Equipo</th><th>Estado</th><th>CPU libre</th><th>RAM libre</th><th>Jobs</th><th>Versión</th><th>Último heartbeat</th></tr></thead>
-        <tbody><tr *ngFor="let w of workers"><td><b>{{w.hostname}}</b><small>{{w.ipAddress}}</small></td><td><span [class]="statusClass(w.status)">{{w.status}}</span></td><td>{{w.cpuFreePercent | number:'1.0-1'}}%</td><td>{{w.ramFreePercent | number:'1.0-1'}}%</td><td>{{w.currentJobs}}</td><td>{{w.version}}</td><td>{{w.lastSeenAtUtc | date:'short'}}</td></tr></tbody></table>
+        <table><thead><tr><th>Equipo</th><th>Estado</th><th>CPU libre</th><th>RAM libre</th><th>Jobs</th><th>Versión</th><th>Último heartbeat</th><th>Control</th></tr></thead>
+        <tbody><tr *ngFor="let w of workers"><td><b>{{w.hostname}}</b><small>{{w.ipAddress}}</small></td><td><span [class]="statusClass(w.status)">{{w.status}}</span></td><td>{{w.cpuFreePercent | number:'1.0-1'}}%</td><td>{{w.ramFreePercent | number:'1.0-1'}}%</td><td>{{w.currentJobs}}</td><td>{{w.version}}</td><td>{{w.lastSeenAtUtc | date:'short'}}</td><td><button class="ghost" [disabled]="loading" (click)="toggleWorker(w)">{{w.enabled ? 'Desactivar' : 'Activar'}}</button></td></tr></tbody></table>
       </div>
     </section>
 

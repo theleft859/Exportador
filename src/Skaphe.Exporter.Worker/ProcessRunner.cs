@@ -7,11 +7,14 @@ public sealed class ProcessRunner
 {
     public async Task<(int ExitCode, string Stdout, string Stderr)> RunAsync(string executable, IEnumerable<string> args, CancellationToken ct)
     {
-        var psi = new ProcessStartInfo(executable)
+        var resolvedExecutable = ResolveExecutable(executable);
+        var psi = new ProcessStartInfo(resolvedExecutable)
         {
             UseShellExecute = false,
             RedirectStandardOutput = true,
             RedirectStandardError = true,
+            StandardOutputEncoding = new UTF8Encoding(false),
+            StandardErrorEncoding = new UTF8Encoding(false),
             CreateNoWindow = true
         };
         foreach (var a in args) psi.ArgumentList.Add(a);
@@ -28,7 +31,14 @@ public sealed class ProcessRunner
         }
         catch (Exception ex)
         {
-            throw new InvalidOperationException($"No fue posible ejecutar '{executable}'. Verifique que la herramienta esté instalada/configurada. {ex.Message}", ex);
+            throw new InvalidOperationException($"No fue posible ejecutar '{resolvedExecutable}'. Verifique que la herramienta esté incluida/configurada. {ex.Message}", ex);
         }
+    }
+
+    private static string ResolveExecutable(string executable)
+    {
+        if (Path.IsPathRooted(executable) || !executable.Contains(Path.DirectorySeparatorChar) && !executable.Contains(Path.AltDirectorySeparatorChar))
+            return executable;
+        return Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, executable));
     }
 }

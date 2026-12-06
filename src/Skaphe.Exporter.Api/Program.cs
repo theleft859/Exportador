@@ -24,8 +24,11 @@ var app = builder.Build();
 app.UseExceptionHandler(handler => handler.Run(async ctx =>
 {
     var ex = ctx.Features.Get<Microsoft.AspNetCore.Diagnostics.IExceptionHandlerFeature>()?.Error;
+    if (ex is not null) app.Logger.LogError(ex, "Unhandled API error {TraceId}", ctx.TraceIdentifier);
     ctx.Response.StatusCode = ex is BadHttpRequestException ? 400 : ex is DbUpdateException { InnerException: Npgsql.PostgresException { SqlState: "23505" } } ? 409 : 500;
-    await ctx.Response.WriteAsJsonAsync(new { error = ctx.Response.StatusCode == 400 ? "INVALID_REQUEST" : ctx.Response.StatusCode == 409 ? "DUPLICATE_RECORD" : "INTERNAL_ERROR", traceId = ctx.TraceIdentifier });
+    var code = ctx.Response.StatusCode == 400 ? "INVALID_REQUEST" : ctx.Response.StatusCode == 409 ? "DUPLICATE_RECORD" : "INTERNAL_ERROR";
+    var detail = app.Environment.IsDevelopment() ? ex?.GetBaseException().Message : null;
+    await ctx.Response.WriteAsJsonAsync(new { error = code, traceId = ctx.TraceIdentifier, detail });
 }));
 app.UseCors();
 app.UseDefaultFiles();
@@ -118,7 +121,19 @@ api.MapGet("/api/v1/exports/{id:guid}", async (Guid id, AppDbContext db) =>
     await db.Exports.AsNoTracking().Include(x => x.Project).FirstOrDefaultAsync(x => x.Id == id) is { } e ? Results.Ok(e) : Results.NotFound());
 
 api.MapGet("/api/v1/exports/{id:guid}/jobs", async (Guid id, AppDbContext db) =>
-    Results.Ok(await db.ExportJobs.AsNoTracking().Include(x => x.ExportRecord).Where(x => x.ExportId == id).OrderBy(x => x.CreatedAtUtc).ToListAsync()));
+    Results.Ok(await (from job in db.ExportJobs.AsNoTracking()
+                      join worker in db.Workers.AsNoTracking() on job.LeaseOwnerAgentId equals worker.Id into workers
+                      from worker in workers.DefaultIfEmpty()
+                      where job.ExportId == id
+                      orderby job.CreatedAtUtc
+                      select new
+                      {
+                          job.Id, job.Status, job.Attempts, job.LeaseOwnerAgentId,
+                          job.LeaseUntilUtc, job.StartedAtUtc, job.CompletedAtUtc,
+                          job.OutputPath, job.Sha256, job.OutputBytes, job.Error,
+                          ExportRecord = new { job.ExportRecord.RecordKey, job.ExportRecord.PageStart, job.ExportRecord.PageEnd },
+                          Worker = worker == null ? null : new { worker.Id, worker.Hostname, worker.Version, worker.Status }
+                      }).ToListAsync()));
 
 api.MapPost("/api/v1/exports/{id:guid}/cancel", async (Guid id, AppDbContext db, ExportStatusService status) =>
 {
@@ -186,10 +201,10 @@ api.MapPost("/api/v1/workers/register", async (WorkerRegisterRequest r, AppDbCon
         w = new WorkerAgent { Id = r.AgentId, Hostname = r.Hostname, Version = r.Version, Platform = r.Platform, IpAddress = http.Connection.RemoteIpAddress?.ToString() };
         db.Workers.Add(w);
     }
-    w.Hostname = r.Hostname; w.Version = r.Version; w.LastSeenAtUtc = DateTime.UtcNow; w.Status = w.Enabled ? "AVAILABLE" : "DISABLED";
+    w.Hostname = r.Hostname; w.Version = r.Version; w.Platform = r.Platform; w.LastSeenAtUtc = DateTime.UtcNow; w.Status = w.Enabled ? "AVAILABLE" : "DISABLED";
     await db.SaveChangesAsync();
     return Results.Ok(w);
-});
+}).AllowAnonymous();
 
 api.MapPost("/api/v1/workers/heartbeat", async (WorkerHeartbeatRequest r, AppDbContext db, HttpContext http) =>
 {
@@ -204,13 +219,13 @@ api.MapPost("/api/v1/workers/heartbeat", async (WorkerHeartbeatRequest r, AppDbC
     w.Status = w.Enabled ? r.Status : "DISABLED"; w.LastError = r.LastError; w.LastSeenAtUtc = DateTime.UtcNow;
     await db.SaveChangesAsync();
     return Results.Ok(new { accepted = w.Enabled });
-});
+}).AllowAnonymous();
 
 api.MapPost("/api/v1/workers/lease", async (WorkerLeaseRequest r, LeaseService lease) =>
 {
     var job = await lease.TryLeaseAsync(r, CancellationToken.None);
     return job is null ? Results.NoContent() : Results.Ok(job);
-});
+}).AllowAnonymous();
 
 api.MapPost("/api/v1/workers/jobs/{id:guid}/renew", async (Guid id, RenewJobRequest r, AppDbContext db, IConfiguration cfg) =>
 {
@@ -227,11 +242,17 @@ api.MapPost("/api/v1/workers/jobs/{id:guid}/complete", async (Guid id, CompleteJ
     if (job is null) return Results.NotFound();
     if (job.Status == "COMPLETED" && job.LeaseOwnerAgentId == r.AgentId && job.LeaseToken == r.LeaseToken && job.Sha256 == r.Sha256 && job.OutputPath == r.OutputPath && job.OutputBytes == r.OutputBytes) return Results.Ok(job);
     if (job.Status != "LEASED" || job.LeaseOwnerAgentId != r.AgentId || job.LeaseToken != r.LeaseToken || job.LeaseUntilUtc <= DateTime.UtcNow) return Results.Conflict(new { error = "LEASE_OWNER_MISMATCH" });
-    var stagingRoot = cfg["Storage:ApiStagingRoot"];
-    if (string.IsNullOrWhiteSpace(stagingRoot)) return Results.Problem("Storage:ApiStagingRoot no está configurado.", statusCode: 500);
+    var project = job.Export.Project;
+    var storage = project.StorageProfile;
+    var stagingRoot = storage is { Enabled: true }
+        ? Path.Combine(storage.LinuxRoot, storage.StagingRelativePath.Replace('/', Path.DirectorySeparatorChar))
+        : cfg["Storage:ApiStagingRoot"];
+    if (string.IsNullOrWhiteSpace(stagingRoot)) return Results.Problem("No hay staging configurado para el proyecto.", statusCode: 500);
     var staging = Path.GetFullPath(stagingRoot).TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar;
     var reportedPath = r.OutputPath;
-    var workerWindowsRoot = cfg["Storage:WorkerWindowsStagingRoot"];
+    var workerWindowsRoot = storage is { Enabled: true } && !string.IsNullOrWhiteSpace(storage.WindowsRoot)
+        ? Path.Combine(storage.WindowsRoot, storage.StagingRelativePath.Replace('/', Path.DirectorySeparatorChar))
+        : cfg["Storage:WorkerWindowsStagingRoot"];
     if (!string.IsNullOrWhiteSpace(workerWindowsRoot) && reportedPath.StartsWith(workerWindowsRoot, StringComparison.OrdinalIgnoreCase))
         reportedPath = Path.Combine(stagingRoot, reportedPath[workerWindowsRoot.Length..].TrimStart('/', '\\').Replace('\\', Path.DirectorySeparatorChar));
     var reported = Path.GetFullPath(reportedPath);
@@ -248,14 +269,31 @@ api.MapPost("/api/v1/workers/jobs/{id:guid}/complete", async (Guid id, CompleteJ
     var relative = Path.GetRelativePath(staging, reported)
         .Split(Path.DirectorySeparatorChar, StringSplitOptions.RemoveEmptyEntries);
     if (relative.Length < 3) return Results.BadRequest(new { error = "STAGING_OUTPUT_INVALID" });
-    var project = job.Export.Project;
     var configuredRoot = project.OutputRoot;
-    if (project.StorageProfile is not null && !string.IsNullOrWhiteSpace(project.OutputRelativePath))
-        configuredRoot = Path.Combine(project.StorageProfile.LinuxRoot, project.OutputRelativePath.Replace('/', Path.DirectorySeparatorChar));
+    if (project.StorageProfile is { Enabled: true } profile)
+        configuredRoot = Path.Combine(profile.LinuxRoot, (project.OutputRelativePath ?? "").Replace('/', Path.DirectorySeparatorChar));
+    var manifest = Directory.GetFiles(Path.GetDirectoryName(reported)!, "*.manifest.json").SingleOrDefault();
+    if (manifest is not null)
+    {
+        var manifestError = await ValidateManifestAsync(manifest, Path.GetDirectoryName(reported)!, ct);
+        if (manifestError is not null) return Results.BadRequest(new { error = "MANIFEST_VALIDATION_FAILED", detail = manifestError });
+    }
     var finalPath = Path.Combine(new[] { Path.GetFullPath(configuredRoot) }.Concat(relative.Skip(2)).ToArray());
     Directory.CreateDirectory(Path.GetDirectoryName(finalPath)!);
     if (File.Exists(finalPath)) return Results.Conflict(new { error = "FINAL_OUTPUT_EXISTS", path = finalPath });
     File.Move(reported, finalPath);
+    // Publish the complete delivery package together with the PDF. Auxiliary
+    // files are intentionally kept beside the PDF so manifests and evidence
+    // cannot become detached from the object they describe.
+    foreach (var auxiliary in Directory.GetFiles(Path.GetDirectoryName(reported)!)
+        .Where(x => !x.Equals(reported, StringComparison.OrdinalIgnoreCase) &&
+                    !x.EndsWith(".lock", StringComparison.OrdinalIgnoreCase) &&
+                    !x.EndsWith(".receipt.json", StringComparison.OrdinalIgnoreCase)))
+    {
+        var auxiliaryFinal = Path.Combine(Path.GetDirectoryName(finalPath)!, Path.GetFileName(auxiliary));
+        if (File.Exists(auxiliaryFinal)) return Results.Conflict(new { error = "FINAL_AUXILIARY_EXISTS", path = auxiliaryFinal });
+        File.Move(auxiliary, auxiliaryFinal);
+    }
     job.Status = "COMPLETED"; job.OutputPath = finalPath; job.Sha256 = r.Sha256; job.OutputBytes = r.OutputBytes;
     job.CompletedAtUtc = DateTime.UtcNow; job.LeaseUntilUtc = null; job.Error = null;
     await db.SaveChangesAsync();
@@ -319,8 +357,35 @@ static void ApplyProject(Project p, ProjectUpsertRequest r)
     p.IndexSourceType = r.IndexSourceType; p.IndexConnectionKey = r.IndexConnectionKey; p.IndexQuery = r.IndexQuery;
     p.OcrMode = r.OcrMode.ToUpperInvariant(); p.OcrLanguage = r.OcrLanguage; p.AutoRotate = r.AutoRotate; p.Deskew = r.Deskew; p.Clean = r.Clean;
     p.CompressionEnabled = r.CompressionEnabled; p.CompressionProfile = r.CompressionProfile;
-    p.PdfAProfile = r.PdfAProfile.ToUpperInvariant(); p.RequirePdfAValidation = p.PdfAProfile != "NONE";
+    p.PdfAProfile = r.PdfAProfile.ToUpperInvariant();
+    if (p.PdfAProfile is not ("NONE" or "PDF/A-1B" or "PDF/A-2B" or "PDF/A-2U" or "PDF/A-3B"))
+        throw new InvalidOperationException("Perfil PDF/A no soportado. Valores válidos: NONE, PDF/A-1B, PDF/A-2B, PDF/A-2U, PDF/A-3B.");
+    p.RequirePdfAValidation = p.PdfAProfile != "NONE";
     p.EmbedMetadata = r.EmbedMetadata; p.EmbedXmp = r.EmbedXmp; p.MetadataMapJson = string.IsNullOrWhiteSpace(r.MetadataMapJson) ? "{}" : r.MetadataMapJson;
+    p.DeliveryProfileJson = string.IsNullOrWhiteSpace(r.DeliveryProfileJson) ? "{}" : r.DeliveryProfileJson;
     p.MinCpuFreePercent = Math.Clamp(r.MinCpuFreePercent, 0, 100); p.MinRamFreePercent = Math.Clamp(r.MinRamFreePercent, 0, 100);
     p.MaxWorkers = Math.Max(1, r.MaxWorkers); p.MaxConcurrentJobsPerWorker = Math.Max(1, r.MaxConcurrentJobsPerWorker); p.AllowApiOverrides = r.AllowApiOverrides;
+}
+
+static async Task<string?> ValidateManifestAsync(string manifestPath, string root, CancellationToken ct)
+{
+    try
+    {
+        using var document = JsonDocument.Parse(await File.ReadAllTextAsync(manifestPath, ct));
+        if (!document.RootElement.TryGetProperty("files", out var files) || files.ValueKind != JsonValueKind.Array) return "El manifiesto no contiene files[].";
+        foreach (var entry in files.EnumerateArray())
+        {
+            var relative = entry.GetProperty("path").GetString();
+            var expected = entry.GetProperty("sha256").GetString();
+            if (string.IsNullOrWhiteSpace(relative) || Path.IsPathRooted(relative) || relative.Contains("..", StringComparison.Ordinal)) return "Ruta insegura en el manifiesto.";
+            var path = Path.GetFullPath(Path.Combine(root, relative));
+            var rootFull = Path.GetFullPath(root).TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar;
+            if (!path.StartsWith(rootFull, StringComparison.OrdinalIgnoreCase) || !File.Exists(path)) return $"No existe el artefacto manifestado: {relative}.";
+            await using var stream = File.OpenRead(path);
+            var actual = Convert.ToHexString(await SHA256.HashDataAsync(stream, ct));
+            if (!actual.Equals(expected, StringComparison.OrdinalIgnoreCase)) return $"SHA-256 no coincide para {relative}.";
+        }
+        return null;
+    }
+    catch (Exception ex) { return ex.Message; }
 }

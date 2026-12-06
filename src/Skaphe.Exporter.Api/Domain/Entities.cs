@@ -33,6 +33,7 @@ public sealed class Project
     public bool EmbedMetadata { get; set; } = true;
     public bool EmbedXmp { get; set; }
     public string MetadataMapJson { get; set; } = "{}";
+    public string DeliveryProfileJson { get; set; } = "{}";
 
     public double MinCpuFreePercent { get; set; } = 50;
     public double MinRamFreePercent { get; set; } = 50;
@@ -52,6 +53,8 @@ public sealed class StorageProfile
     public string StorageType { get; set; } = "SMB";
     public string WindowsRoot { get; set; } = "";
     public string LinuxRoot { get; set; } = "";
+    public string SourceWindowsRoot { get; set; } = "";
+    public string SourceLinuxRoot { get; set; } = "";
     public string StagingRelativePath { get; set; } = "staging";
     public string? CredentialRef { get; set; }
     public bool Enabled { get; set; } = true;

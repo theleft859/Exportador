@@ -25,9 +25,9 @@ public sealed class PdfRegressionTests
                     additional = new { Expediente = "EXP-100" }
                 }
             }),
-            new(Guid.NewGuid(), "TEST", Path.Combine(Root, id.ToString()), "{EXPEDIENTE}", "{RADICADO}.pdf", "DISABLED", "spa", false, false, false, false, "ebook", "NONE", false, true, false, "{\"RADICADO\":\"Title\",\"EXPEDIENTE\":\"Expediente\"}"), Guid.NewGuid());
+            new(Guid.NewGuid(), "TEST", Path.Combine(Root, id.ToString()), Path.Combine(Root, id.ToString()), "", "", "{EXPEDIENTE}", "{RADICADO}.pdf", "DISABLED", "spa", false, false, false, false, "ebook", "NONE", false, true, false, "{\"RADICADO\":\"Title\",\"EXPEDIENTE\":\"Expediente\"}"), Guid.NewGuid());
     }
-    private static PdfProcessor Processor() => new(new ConfigurationBuilder().Build(), new(), NullLogger<PdfProcessor>.Instance);
+    private static PdfProcessor Processor() => new(new ConfigurationBuilder().Build(), new(), new ExternalPdfService(new HttpClient(), new ConfigurationBuilder().Build(), NullLogger<ExternalPdfService>.Instance), new PackageBuilder(new ConfigurationBuilder().Build(), new(), NullLogger<PackageBuilder>.Instance), NullLogger<PdfProcessor>.Instance);
 
     [Theory]
     [InlineData(1, 1)] [InlineData(1, 2)] [InlineData(3, 4)] [InlineData(5, 6)]

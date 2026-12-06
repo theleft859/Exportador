@@ -74,6 +74,7 @@ export class AppComponent implements OnInit, OnDestroy {
       pdfAProfile: 'NONE', requirePdfAValidation: false,
       embedMetadata: true, embedXmp: false,
       metadataMapJson: '{"RADICADO":"Title","TIPO_DOCUMENTAL":"Subject","EXPEDIENTE":"Expediente"}',
+      deliveryProfileJson: '{"emitManifest":true,"emitMetadataJson":true,"emitMetadataXml":false,"emitTextArtifacts":true,"emitQualityReport":true,"emitExceptions":true,"requireCompleteExpedient":false,"requiredMetadata":[]}',
       minCpuFreePercent: 50, minRamFreePercent: 50, maxWorkers: 30, maxConcurrentJobsPerWorker: 1,
       allowApiOverrides: true
     };
@@ -94,8 +95,15 @@ export class AppComponent implements OnInit, OnDestroy {
     await this.run(async () => {
       if (this.tab === 'dashboard') this.dashboard = await this.api.get<any>('/api/v1/dashboard');
       if (this.tab === 'projects' || this.tab === 'mapping') this.projects = await this.api.get<any[]>('/api/v1/projects');
-      if (this.tab === 'exports') this.exports = await this.api.get<any[]>('/api/v1/exports');
-      if (this.tab === 'exports' && this.selectedExport) this.jobs = await this.api.get<any[]>(`/api/v1/exports/${this.selectedExport.id}/jobs`);
+      if (this.tab === 'exports') {
+        this.exports = await this.api.get<any[]>('/api/v1/exports');
+        // Keep the detail panel in sync with the refreshed export instead of
+        // displaying the snapshot captured when the user opened it.
+        if (this.selectedExport) {
+          this.selectedExport = this.exports.find(e => e.id === this.selectedExport.id) ?? null;
+          if (this.selectedExport) this.jobs = await this.api.get<any[]>(`/api/v1/exports/${this.selectedExport.id}/jobs`);
+        }
+      }
       if (this.tab === 'workers') this.workers = await this.api.get<any[]>('/api/v1/workers');
     });
   }
@@ -154,6 +162,14 @@ export class AppComponent implements OnInit, OnDestroy {
         this.selectedExport = { ...this.selectedExport, status: 'CANCELLED' };
         this.jobs = await this.api.get<any[]>(`/api/v1/exports/${e.id}/jobs`);
       }
+    });
+  }
+
+  async toggleWorker(worker: any): Promise<void> {
+    await this.run(async () => {
+      await this.api.put(`/api/v1/workers/${encodeURIComponent(worker.id)}/enabled/${!worker.enabled}`, {});
+      this.message = worker.enabled ? 'Worker desactivado.' : 'Worker activado.';
+      this.workers = await this.api.get<any[]>('/api/v1/workers');
     });
   }
 

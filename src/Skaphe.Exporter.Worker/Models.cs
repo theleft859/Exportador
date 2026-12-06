@@ -13,6 +13,9 @@ public sealed record EffectiveProjectOptions(
     Guid ProjectId,
     string ProjectCode,
     string OutputRoot,
+    string StagingRoot,
+    string SourceWindowsRoot,
+    string SourceLinuxRoot,
     string FolderTemplate,
     string FileNameTemplate,
     string OcrMode,
@@ -26,7 +29,8 @@ public sealed record EffectiveProjectOptions(
     bool RequirePdfAValidation,
     bool EmbedMetadata,
     bool EmbedXmp,
-    string MetadataMapJson);
+    string MetadataMapJson,
+    string DeliveryProfileJson = "{}");
 
 public sealed record LeaseResponse(
     Guid JobId,
@@ -41,3 +45,4 @@ public sealed record LeaseResponse(
 
 public sealed record ResourceSnapshot(double CpuFreePercent, double RamFreePercent);
 public sealed record ProcessResult(string OutputPath, string Sha256, long OutputBytes);
+public sealed record OcrPageDocument(string Id, string ProjectId, string ProjectCode, string ExportId, string JobId, string BatchId, string RecordKey, int PageNumber, string Text, string PdfPath, string CreatedAt);

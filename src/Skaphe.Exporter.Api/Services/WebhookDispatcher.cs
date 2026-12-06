@@ -5,7 +5,7 @@ using System.Threading.Channels;
 
 namespace Skaphe.Exporter.Api.Services;
 
-public sealed record WebhookEvent(Guid EventId, Guid ExportId, string BatchId, string Status, int TotalJobs, int CompletedJobs, int FailedJobs, DateTime RequestedAtUtc, DateTime? StartedAtUtc, DateTime? CompletedAtUtc, string? ErrorMessage, string? CallbackUrl, string? CallbackSecret);
+public sealed record WebhookEvent(Guid EventId, Guid ExportId, string BatchId, string Status, int TotalJobs, int CompletedJobs, int FailedJobs, DateTime RequestedAtUtc, DateTime? StartedAtUtc, DateTime? CompletedAtUtc, string? ErrorMessage, string? CallbackUrl, string? CallbackSecret, string? RecordKey = null, string? IndexAiStatus = null);
 
 public sealed class WebhookDispatcher(IHttpClientFactory clients, IConfiguration cfg, ILogger<WebhookDispatcher> log) : BackgroundService
 {

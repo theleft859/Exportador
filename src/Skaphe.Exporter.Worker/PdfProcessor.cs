@@ -1,16 +1,17 @@
 using System.Security.Cryptography;
+using System.Text;
 using System.Text.Json;
 using PdfSharp.Pdf;
 using PdfSharp.Pdf.IO;
 
 namespace Skaphe.Exporter.Worker;
 
-public sealed class PdfProcessor(IConfiguration cfg, ProcessRunner runner, ILogger<PdfProcessor> log)
+public sealed class PdfProcessor(IConfiguration cfg, ProcessRunner runner, ExternalPdfService external, PackageBuilder packages, ILogger<PdfProcessor> log)
 {
     public async Task<ProcessResult> ProcessAsync(LeaseResponse job, string dataDirectory, CancellationToken ct)
     {
-        var sourcePath = PathMapper.Translate(job.SourcePdfPath, cfg);
-        var stagingRoot = PathMapper.Translate(cfg["Storage:StagingRoot"] ?? "", cfg);
+        var sourcePath = PathMapper.Translate(job.SourcePdfPath, job.Project.SourceWindowsRoot, job.Project.SourceLinuxRoot, cfg);
+        var stagingRoot = PathMapper.Translate(job.Project.StagingRoot, cfg);
         if (!File.Exists(sourcePath)) throw new FileNotFoundException("No existe el PDF origen o el Worker no tiene acceso.", sourcePath);
         var destination = TemplateRenderer.BuildOutputPath(job, stagingRoot);
         Directory.CreateDirectory(Path.GetDirectoryName(destination)!);
@@ -36,6 +37,9 @@ public sealed class PdfProcessor(IConfiguration cfg, ProcessRunner runner, ILogg
         Split(sourcePath, current, job.PageStart, job.PageEnd);
 
         if (!job.Project.OcrMode.Equals("DISABLED", StringComparison.OrdinalIgnoreCase))
+            current = await NormalizeForOcrAsync(current, work, ct);
+
+        if (!job.Project.OcrMode.Equals("DISABLED", StringComparison.OrdinalIgnoreCase))
             current = await RunOcrAsync(current, work, job.Project, ct);
 
         if (job.Project.CompressionEnabled)
@@ -50,11 +54,18 @@ public sealed class PdfProcessor(IConfiguration cfg, ProcessRunner runner, ILogg
         if (!job.Project.PdfAProfile.Equals("NONE", StringComparison.OrdinalIgnoreCase))
         {
             current = await ConvertPdfAAsync(current, work, job.Project.PdfAProfile, ct);
+            current = await ApplyPdfAIdentificationAsync(current, work, job.Project.PdfAProfile, ct);
             // A selected archival profile must be verified on the final converted file.
             await ValidatePdfAAsync(current, job.Project.PdfAProfile, ct);
         }
 
+        // La firma/estampado externo siempre ocurre después de PDF/A y su validación.
+        current = await external.ApplyAsync(current, work, job, ct);
+        if (!job.Project.PdfAProfile.Equals("NONE", StringComparison.OrdinalIgnoreCase))
+            await ValidatePdfAAsync(current, job.Project.PdfAProfile, ct);
+
         var hash = await Sha256Async(current, ct);
+        var packageFiles = await packages.BuildAsync(current, destination, job, work, hash, ct);
         Directory.CreateDirectory(Path.GetDirectoryName(destination)!);
 
         ct.ThrowIfCancellationRequested();
@@ -63,6 +74,8 @@ public sealed class PdfProcessor(IConfiguration cfg, ProcessRunner runner, ILogg
         // Persist bytes and receipt before exposing the final PDF. A retry on another
         // machine can recover the same bytes without running the pipeline again.
         File.Copy(current, ready, true);
+        foreach (var packageFile in packageFiles)
+            File.Copy(packageFile, Path.Combine(Path.GetDirectoryName(ready)!, Path.GetFileName(packageFile)), true);
         using (var durable = new FileStream(ready, FileMode.Open, FileAccess.Write, FileShare.None)) durable.Flush(true);
         var receiptTemp = receiptPath + ".tmp";
         await File.WriteAllTextAsync(receiptTemp, JsonSerializer.Serialize(new Receipt(recipe, hash)), ct);
@@ -89,6 +102,24 @@ public sealed class PdfProcessor(IConfiguration cfg, ProcessRunner runner, ILogg
         using var doc = new PdfDocument();
         for (var i = pageStart - 1; i <= pageEnd - 1; i++) doc.AddPage(input.Pages[i]);
         doc.Save(output);
+    }
+
+    private async Task<string> NormalizeForOcrAsync(string input, string work, CancellationToken ct)
+    {
+        var output = Path.Combine(work, "01-normalized.pdf");
+        var args = new[]
+        {
+            "-sDEVICE=pdfwrite",
+            "-dBATCH",
+            "-dNOPAUSE",
+            "-dSAFER",
+            $"-sOutputFile={output}",
+            input
+        };
+        var r = await runner.RunAsync(cfg["Tools:Ghostscript"] ?? "gswin64c.exe", args, ct);
+        if (r.ExitCode != 0 || !File.Exists(output))
+            throw new InvalidOperationException($"Ghostscript no pudo normalizar el PDF para OCR ({r.ExitCode}): {r.Stderr}\n{r.Stdout}");
+        return output;
     }
 
     private async Task<string> RunOcrAsync(string input, string work, EffectiveProjectOptions p, CancellationToken ct)
@@ -200,7 +231,7 @@ public sealed class PdfProcessor(IConfiguration cfg, ProcessRunner runner, ILogg
 
     private async Task<string> ConvertPdfAAsync(string input, string work, string profile, CancellationToken ct)
     {
-        var level = profile.ToUpperInvariant() switch { "PDF/A-1B" => "1", "PDF/A-2B" => "2", "PDF/A-3B" => "3", _ => throw new InvalidOperationException($"Perfil PDF/A no soportado: {profile}") };
+        var level = profile.ToUpperInvariant() switch { "PDF/A-1B" => "1", "PDF/A-2B" or "PDF/A-2U" => "2", "PDF/A-3B" => "3", _ => throw new InvalidOperationException($"Perfil PDF/A no soportado: {profile}") };
         var def = cfg["Tools:PdfADefinitionFile"];
         if (string.IsNullOrWhiteSpace(def) || !File.Exists(def))
             throw new InvalidOperationException("PDF/A está habilitado pero Tools:PdfADefinitionFile no apunta a un pdfa_def.ps válido con OutputIntent/ICC.");
@@ -216,9 +247,59 @@ public sealed class PdfProcessor(IConfiguration cfg, ProcessRunner runner, ILogg
         return output;
     }
 
+    private async Task<string> ApplyPdfAIdentificationAsync(string input, string work, string profile, CancellationToken ct)
+    {
+        if (!profile.Equals("PDF/A-2U", StringComparison.OrdinalIgnoreCase)) return input;
+        var output = Path.Combine(work, "06-pdfa-identified.pdf");
+        File.Copy(input, output, true);
+        var args = new[]
+        {
+            "-overwrite_original",
+            "-XMP-pdfaid:Part=2",
+            "-XMP-pdfaid:Conformance=U",
+            output
+        };
+        var r = await runner.RunAsync(cfg["Tools:ExifTool"] ?? "exiftool.exe", args, ct);
+        if (r.ExitCode != 0 || !File.Exists(output) || !await ContainsPdfAConformanceUAsync(output, ct))
+        {
+            if (!PatchPdfAConformance(output))
+                throw new InvalidOperationException($"No fue posible establecer la identificación XMP PDF/A-2U ({r.ExitCode}): {r.Stderr}\n{r.Stdout}");
+        }
+        return output;
+    }
+
+    private static async Task<bool> ContainsPdfAConformanceUAsync(string path, CancellationToken ct)
+    {
+        var bytes = await File.ReadAllBytesAsync(path, ct);
+        return Encoding.ASCII.GetString(bytes).Contains("pdfaid:conformance='U'", StringComparison.Ordinal) ||
+               Encoding.ASCII.GetString(bytes).Contains("pdfaid:conformance=\"U\"", StringComparison.Ordinal);
+    }
+
+    private static bool PatchPdfAConformance(string path)
+    {
+        var bytes = File.ReadAllBytes(path);
+        var changed = ReplaceAscii(bytes, "pdfaid:conformance='B'", "pdfaid:conformance='U'") ||
+                      ReplaceAscii(bytes, "pdfaid:conformance=\"B\"", "pdfaid:conformance=\"U\"");
+        if (changed) File.WriteAllBytes(path, bytes);
+        return changed;
+    }
+
+    private static bool ReplaceAscii(byte[] bytes, string oldValue, string newValue)
+    {
+        var oldBytes = Encoding.ASCII.GetBytes(oldValue);
+        var newBytes = Encoding.ASCII.GetBytes(newValue);
+        for (var i = 0; i <= bytes.Length - oldBytes.Length; i++)
+        {
+            if (!bytes.AsSpan(i, oldBytes.Length).SequenceEqual(oldBytes)) continue;
+            newBytes.CopyTo(bytes, i);
+            return true;
+        }
+        return false;
+    }
+
     private async Task ValidatePdfAAsync(string input, string profile, CancellationToken ct)
     {
-        var flavour = profile.ToUpperInvariant() switch { "PDF/A-1B" => "1b", "PDF/A-2B" => "2b", "PDF/A-3B" => "3b", _ => throw new InvalidOperationException("Perfil PDF/A inválido.") };
+        var flavour = profile.ToUpperInvariant() switch { "PDF/A-1B" => "1b", "PDF/A-2B" => "2b", "PDF/A-2U" => "2u", "PDF/A-3B" => "3b", _ => throw new InvalidOperationException("Perfil PDF/A inválido.") };
         var r = await runner.RunAsync(cfg["Tools:VeraPdf"] ?? "verapdf.bat", new[] { "--format", "xml", "--flavour", flavour, input }, ct);
 
         if (r.ExitCode != 0 || !VeraPdfReport.IsCompliant(r.Stdout))

@@ -26,7 +26,10 @@ public static class ApiSecurity
         if (origins.Length == 0 || origins.Any(x => !Uri.TryCreate(x, UriKind.Absolute, out var uri) || uri.AbsolutePath != "/" || x.Contains('*')))
             throw new InvalidOperationException("Configure explicit Security:AllowedOrigins.");
         builder.Services.AddCors(o => o.AddDefaultPolicy(p => p.WithOrigins(origins).WithHeaders("Content-Type", "X-API-Key", "X-Worker-Key").WithMethods("GET", "POST", "PUT", "DELETE").AllowCredentials()));
-        builder.Services.AddAuthentication(NegotiateDefaults.AuthenticationScheme).AddNegotiate();
+        if (mode == "Windows")
+            builder.Services.AddAuthentication(NegotiateDefaults.AuthenticationScheme).AddNegotiate();
+        else
+            builder.Services.AddAuthentication();
     }
 
     public static async Task Authenticate(HttpContext ctx, RequestDelegate next)
@@ -40,16 +43,21 @@ public static class ApiSecurity
         if (mutation && ctx.Request.Headers.TryGetValue("Origin", out var origin) &&
             !(cfg.GetSection("Security:AllowedOrigins").Get<string[]>() ?? []).Contains(origin.ToString(), StringComparer.Ordinal))
         { ctx.Response.StatusCode = 403; return; }
-        var worker = ctx.Request.Method == "POST" && ctx.Request.Path.StartsWithSegments("/api/v1/workers");
+        // Worker-to-API traffic is machine-to-machine and must never fall through
+        // to Windows/Negotiate authorization. The UI may use Windows auth, but
+        // worker registration, heartbeat, lease and job callbacks use the key.
+        var worker = ctx.Request.Path.StartsWithSegments("/api/v1/workers");
         if (worker)
         {
             var supplied = ctx.Request.Headers["X-Worker-Key"].ToString();
             var keys = cfg.GetSection("Security:WorkerKeys").GetChildren();
             var identity = keys.FirstOrDefault(k => Matches(supplied, k.Value))?.Key;
-            if (identity is null && cfg["Security:Mode"] == "Development" && Matches(supplied, cfg["Security:WorkerKey"])) identity = "development-worker";
+            if (identity is null && cfg["Security:Mode"] is "Development" or "ApiKey" && Matches(supplied, cfg["Security:WorkerKey"])) identity = "shared-worker";
             if (identity is null) { ctx.Response.StatusCode = 401; return; }
             ctx.Items["Actor"] = "worker:" + identity;
             ctx.Items["WorkerIdentity"] = identity;
+            await next(ctx);
+            return;
         }
         else if (cfg["Security:Mode"] is "Development" or "ApiKey")
         {

@@ -10,11 +10,13 @@ public sealed class ExportPlanner(AppDbContext db, IIndexSourceService indexSour
 {
     public async Task<ExportRequestEntity> CreateAsync(CreateExportRequest request, CancellationToken ct)
     {
-        var project = await db.Projects.FirstOrDefaultAsync(x => x.Id == request.ProjectId, ct)
+        var project = await db.Projects.Include(x => x.StorageProfile).FirstOrDefaultAsync(x => x.Id == request.ProjectId, ct)
             ?? throw new KeyNotFoundException("Proyecto no encontrado.");
         if (!project.Active) throw new InvalidOperationException("El proyecto está inactivo.");
         if (string.IsNullOrWhiteSpace(request.BatchId)) throw new InvalidOperationException("batchId es obligatorio.");
         if (string.IsNullOrWhiteSpace(request.SourcePdfPath)) throw new InvalidOperationException("sourcePdfPath es obligatorio.");
+        if (project.StorageProfile is { Enabled: true } storage && !string.IsNullOrWhiteSpace(storage.SourceWindowsRoot) && !request.SourcePdfPath.StartsWith(storage.SourceWindowsRoot, StringComparison.OrdinalIgnoreCase))
+            throw new InvalidOperationException("sourcePdfPath no pertenece a la raíz de entrada configurada para el proyecto.");
         var callbackUrl = request.CallbackUrl ?? cfg["Webhook:DefaultCallbackUrl"];
         if (!string.IsNullOrWhiteSpace(callbackUrl) && (!Uri.TryCreate(callbackUrl, UriKind.Absolute, out var callback) || callback.Scheme is not ("http" or "https"))) throw new InvalidOperationException("callbackUrl debe ser una URL HTTP o HTTPS válida.");
 

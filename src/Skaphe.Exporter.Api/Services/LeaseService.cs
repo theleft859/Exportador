@@ -83,8 +83,19 @@ public sealed class LeaseService(AppDbContext db, IConfiguration cfg, ExportStat
     {
         ExportOverrides? o = null;
         try { o = JsonSerializer.Deserialize<ExportOverrides>(optionsJson, new JsonSerializerOptions(JsonSerializerDefaults.Web)); } catch { }
+        var outputRoot = p.OutputRoot;
+        var stagingRoot = Path.Combine(p.OutputRoot, "staging");
+        var sourceWindowsRoot = "";
+        var sourceLinuxRoot = "";
+        if (p.StorageProfile is { Enabled: true } storage)
+        {
+            outputRoot = Path.Combine(storage.LinuxRoot, (p.OutputRelativePath ?? "").Replace('/', Path.DirectorySeparatorChar));
+            stagingRoot = Path.Combine(outputRoot, storage.StagingRelativePath.Replace('/', Path.DirectorySeparatorChar));
+            sourceWindowsRoot = storage.SourceWindowsRoot;
+            sourceLinuxRoot = storage.SourceLinuxRoot;
+        }
         return new EffectiveProjectOptions(
-            p.Id, p.Code, p.OutputRoot, p.FolderTemplate, p.FileNameTemplate,
+            p.Id, p.Code, outputRoot, stagingRoot, sourceWindowsRoot, sourceLinuxRoot, p.FolderTemplate, p.FileNameTemplate,
             p.AllowApiOverrides ? o?.OcrMode ?? p.OcrMode : p.OcrMode,
             p.OcrLanguage, p.AutoRotate, p.Deskew, p.Clean,
             p.AllowApiOverrides ? o?.CompressionEnabled ?? p.CompressionEnabled : p.CompressionEnabled,
@@ -93,6 +104,7 @@ public sealed class LeaseService(AppDbContext db, IConfiguration cfg, ExportStat
             p.RequirePdfAValidation,
             p.AllowApiOverrides ? o?.EmbedMetadata ?? p.EmbedMetadata : p.EmbedMetadata,
             p.AllowApiOverrides ? o?.EmbedXmp ?? p.EmbedXmp : p.EmbedXmp,
-            p.MetadataMapJson);
+            p.MetadataMapJson,
+            p.DeliveryProfileJson);
     }
 }

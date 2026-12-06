@@ -40,6 +40,22 @@ public sealed class ExportStatusService(AppDbContext db, WebhookDispatcher webho
         }
         await db.SaveChangesAsync(ct);
         if (previous != export.Status && !string.IsNullOrWhiteSpace(export.CallbackUrl))
-            await webhooks.EnqueueAsync(new WebhookEvent(Guid.NewGuid(), export.Id, export.BatchId, export.Status, export.TotalJobs, export.CompletedJobs, export.FailedJobs, export.RequestedAtUtc, null, export.CompletedAtUtc, null, export.CallbackUrl, export.CallbackSecret));
+            await webhooks.EnqueueAsync(new WebhookEvent(
+                Guid.NewGuid(), export.Id, export.BatchId, export.Status,
+                export.TotalJobs, export.CompletedJobs, export.FailedJobs,
+                export.RequestedAtUtc, null, export.CompletedAtUtc, null,
+                export.CallbackUrl, export.CallbackSecret,
+                null, ToIndexAiStatus(export.Status)));
     }
+
+    private static string ToIndexAiStatus(string status) => status switch
+    {
+        "QUEUED" => "X",
+        "PROCESSING" => "B",
+        "COMPLETED" => "T",
+        "COMPLETED_WITH_ERRORS" => "N",
+        "FAILED" => "F",
+        "CANCELLED" => "O",
+        _ => "X"
+    };
 }

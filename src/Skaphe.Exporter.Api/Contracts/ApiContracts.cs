@@ -28,7 +28,8 @@ public sealed record ProjectUpsertRequest(
     double MinRamFreePercent,
     int MaxWorkers,
     int MaxConcurrentJobsPerWorker,
-    bool AllowApiOverrides);
+    bool AllowApiOverrides,
+    string DeliveryProfileJson = "{}");
 
 public sealed record IndexRecordRequest(Guid ProjectId, string BatchId, string RecordKey, int PageStart, int PageEnd, JsonElement Metadata);
 
@@ -47,6 +48,9 @@ public sealed record EffectiveProjectOptions(
     Guid ProjectId,
     string ProjectCode,
     string OutputRoot,
+    string StagingRoot,
+    string SourceWindowsRoot,
+    string SourceLinuxRoot,
     string FolderTemplate,
     string FileNameTemplate,
     string OcrMode,
@@ -60,7 +64,8 @@ public sealed record EffectiveProjectOptions(
     bool RequirePdfAValidation,
     bool EmbedMetadata,
     bool EmbedXmp,
-    string MetadataMapJson);
+    string MetadataMapJson,
+    string DeliveryProfileJson = "{}");
 
 public sealed record LeaseResponse(
     Guid JobId,

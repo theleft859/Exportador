@@ -4,6 +4,7 @@ public sealed class WorkerService(
     ExporterApiClient api,
     ResourceMonitor resources,
     PdfProcessor processor,
+    OcrIndexer indexer,
     IConfiguration cfg,
     ILogger<WorkerService> log) : BackgroundService
 {
@@ -12,9 +13,7 @@ public sealed class WorkerService(
     private readonly string _hostname = Environment.MachineName;
     private string Version => cfg["Agent:Version"] ?? "0.1.0-mvp";
     private string Platform => cfg["Agent:Platform"] ?? (OperatingSystem.IsWindows() ? "Windows" : "Linux");
-    private Task? _activeTask;
-    private CancellationTokenSource? _jobCancellation;
-    private LeaseResponse? _activeJob;
+    private readonly List<(LeaseResponse Job, Task Task, CancellationTokenSource Cancellation)> _activeJobs = [];
     private string? _lastError;
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
@@ -39,34 +38,37 @@ public sealed class WorkerService(
 
         var heartbeatSeconds = Math.Max(5, cfg.GetValue("Agent:HeartbeatSeconds", 10));
         var idlePollSeconds = Math.Max(2, cfg.GetValue("Agent:IdlePollSeconds", 5));
+        var maxConcurrentJobs = Math.Clamp(cfg.GetValue("Agent:MaxConcurrentJobs", 3), 1, 64);
         var lastHeartbeat = DateTime.MinValue;
         var lastLeaseTry = DateTime.MinValue;
 
         while (!stoppingToken.IsCancellationRequested)
         {
             var snapshot = resources.Read();
-            if (_activeTask is { IsCompleted: true })
+            for (var i = _activeJobs.Count - 1; i >= 0; i--)
             {
-                try { await _activeTask; } catch { /* error already reported inside ProcessActiveJob */ }
-                _activeTask = null; _activeJob = null;
-                _jobCancellation?.Dispose(); _jobCancellation = null;
+                if (!_activeJobs[i].Task.IsCompleted) continue;
+                try { await _activeJobs[i].Task; } catch { /* error already reported inside ProcessActiveJob */ }
+                _activeJobs[i].Cancellation.Dispose();
+                _activeJobs.RemoveAt(i);
             }
 
             if ((DateTime.UtcNow - lastHeartbeat).TotalSeconds >= heartbeatSeconds)
             {
-                var state = _activeTask is not null ? "BUSY" : "AVAILABLE";
+                var state = _activeJobs.Count > 0 ? "BUSY" : "AVAILABLE";
                 try
                 {
-                    await api.HeartbeatAsync(new WorkerHeartbeatRequest(_agentId, _hostname, Version, snapshot.CpuFreePercent, snapshot.RamFreePercent, _activeTask is null ? 0 : 1, state, _lastError, Platform), stoppingToken);
-                    if (_activeJob is not null) await api.RenewAsync(_activeJob.JobId, _agentId, _activeJob.LeaseToken, stoppingToken);
+                    await api.HeartbeatAsync(new WorkerHeartbeatRequest(_agentId, _hostname, Version, snapshot.CpuFreePercent, snapshot.RamFreePercent, _activeJobs.Count, state, _lastError, Platform), stoppingToken);
+                    foreach (var active in _activeJobs.ToArray())
+                        await api.RenewAsync(active.Job.JobId, _agentId, active.Job.LeaseToken, stoppingToken);
                     lastHeartbeat = DateTime.UtcNow;
                 }
                 catch (HttpRequestException ex) when (ex.StatusCode == System.Net.HttpStatusCode.Conflict)
-                { _jobCancellation?.Cancel(); log.LogWarning("Lease perdido: se cancela el procesamiento activo."); }
+                { foreach (var active in _activeJobs) active.Cancellation.Cancel(); log.LogWarning("Lease perdido: se cancela el procesamiento activo."); }
                 catch (Exception ex) { log.LogWarning(ex, "Heartbeat/renew falló"); }
             }
 
-            if (_activeTask is null && (DateTime.UtcNow - lastLeaseTry).TotalSeconds >= idlePollSeconds)
+            if (_activeJobs.Count < maxConcurrentJobs && (DateTime.UtcNow - lastLeaseTry).TotalSeconds >= idlePollSeconds)
             {
                 lastLeaseTry = DateTime.UtcNow;
                 try
@@ -74,9 +76,10 @@ public sealed class WorkerService(
                     var job = await api.LeaseAsync(new WorkerLeaseRequest(_agentId, snapshot.CpuFreePercent, snapshot.RamFreePercent, Platform), stoppingToken);
                     if (job is not null)
                     {
-                        _activeJob = job;
-                        _jobCancellation = CancellationTokenSource.CreateLinkedTokenSource(stoppingToken);
-                        _activeTask = ProcessActiveJob(job, _jobCancellation.Token);
+                        var cancellation = CancellationTokenSource.CreateLinkedTokenSource(stoppingToken);
+                        _activeJobs.Add((job, ProcessActiveJob(job, cancellation.Token), cancellation));
+                        // Fill the configured slots without waiting for the next poll.
+                        lastLeaseTry = DateTime.MinValue;
                     }
                 }
                 catch (Exception ex)
@@ -96,6 +99,7 @@ public sealed class WorkerService(
         {
             log.LogInformation("Procesando Job {JobId} registro {Record} páginas {Start}-{End}", job.JobId, job.RecordKey, job.PageStart, job.PageEnd);
             var result = await processor.ProcessAsync(job, _dataDirectory, serviceToken);
+            await indexer.IndexAsync(job, result.OutputPath, serviceToken);
             await api.CompleteAsync(job.JobId, new CompleteJobRequest(_agentId, result.OutputPath, result.Sha256, result.OutputBytes, job.LeaseToken), serviceToken);
             _lastError = null;
             log.LogInformation("Job {JobId} completado: {Output}", job.JobId, result.OutputPath);

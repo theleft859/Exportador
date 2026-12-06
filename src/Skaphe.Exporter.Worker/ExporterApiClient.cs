@@ -49,7 +49,11 @@ public sealed class ExporterApiClient(HttpClient http, IConfiguration cfg)
     {
         using var req = Request(HttpMethod.Post, $"/api/v1/workers/jobs/{jobId}/complete", JsonContent.Create(body));
         using var res = await http.SendAsync(req, ct);
-        res.EnsureSuccessStatusCode();
+        if (!res.IsSuccessStatusCode)
+        {
+            var detail = await res.Content.ReadAsStringAsync(ct);
+            throw new HttpRequestException($"La API rechazó la finalización ({(int)res.StatusCode}): {detail}");
+        }
     }
 
     public async Task FailAsync(Guid jobId, FailJobRequest body, CancellationToken ct)

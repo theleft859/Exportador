@@ -2,6 +2,16 @@ namespace Skaphe.Exporter.Worker;
 
 public static class PathMapper
 {
+    public static string Translate(string path, string from, string to, IConfiguration cfg)
+    {
+        if (!string.IsNullOrWhiteSpace(from) && !string.IsNullOrWhiteSpace(to) && path.StartsWith(from, StringComparison.OrdinalIgnoreCase))
+        {
+            var suffix = path[from.Length..].TrimStart('/', '\\');
+            return Path.Combine(to, suffix.Replace('/', Path.DirectorySeparatorChar).Replace('\\', Path.DirectorySeparatorChar));
+        }
+        return Translate(path, cfg);
+    }
+
     public static string Translate(string path, IConfiguration cfg)
     {
         if (string.IsNullOrWhiteSpace(path)) return path;

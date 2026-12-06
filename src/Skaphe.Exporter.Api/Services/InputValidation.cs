@@ -14,7 +14,7 @@ public sealed class InputValidation : IEndpointFilter
             if (error is not null) return Results.BadRequest(new { error = "VALIDATION_ERROR", message = error });
             var cfg = context.HttpContext.RequestServices.GetRequiredService<IConfiguration>();
             var path = arg switch { ProjectUpsertRequest p => p.OutputRoot, CreateExportRequest e => e.SourcePdfPath, _ => null };
-            if (path is not null)
+            if (path is not null && arg is not CreateExportRequest)
             {
                 var roots = cfg.GetSection(arg is ProjectUpsertRequest ? "Security:AllowedOutputRoots" : "Security:AllowedSourceRoots").Get<string[]>() ?? [];
                 var normalized = MapPath(path, cfg);
@@ -26,7 +26,7 @@ public sealed class InputValidation : IEndpointFilter
                 WorkerLeaseRequest r => r.AgentId, RenewJobRequest r => r.AgentId,
                 CompleteJobRequest r => r.AgentId, FailJobRequest r => r.AgentId, _ => null };
             var identity = context.HttpContext.Items["WorkerIdentity"] as string;
-            if (agent is not null && identity != "development-worker" && identity != agent)
+            if (agent is not null && identity is not ("development-worker" or "shared-worker") && identity != agent)
                 return Results.Forbid();
         }
         return await next(context);

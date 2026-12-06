@@ -1,7 +1,7 @@
 services:
 
   api:
-    image: ${API_IMAGE:-192.168.11.42:5000/skaphe-exporter-api:1.0.5}
+    image: ${API_IMAGE:-192.168.11.42:5000/skaphe-exporter-api:1.0.9}
     container_name: skaphe-exporter-api
     restart: unless-stopped
     environment:
@@ -18,7 +18,8 @@ services:
       Security__AllowedOutputRoots__0: /data/output
       Security__AllowedOutputRoots__1: /data/staging
       Security__AllowedSourceRoots__0: /data/input
-      Security__WorkerKeys__worker-01: ${WORKER_KEY:?Defina WORKER_KEY en .env.exporter}
+      Security__WorkerKeys__worker-linux-01: ${WORKER_KEY:?Defina WORKER_KEY en .env.exporter}
+      Security__WorkerKeys__worker-windows-01: ${WORKER_WINDOWS_KEY:?Defina WORKER_WINDOWS_KEY en .env.exporter}
       Storage__ApiStagingRoot: /data/staging
       Storage__WorkerWindowsStagingRoot: ${WORKER_WINDOWS_STAGING_ROOT:-}
       PathMappings__0__From: ${NAS_WINDOWS_ROOT:?Defina NAS_WINDOWS_ROOT en .env.exporter}
@@ -31,8 +32,8 @@ services:
       - ${STAGING_ROOT:-./data/staging}:/data/staging
 
   worker:
-    image: ${WORKER_IMAGE:-192.168.11.42:5000/skaphe-exporter-worker:1.0.5}
-    container_name: skaphe-exporter-worker
+    image: ${WORKER_IMAGE:-192.168.11.42:5000/skaphe-exporter-worker:1.1.0}
+    container_name: skaphe-exporter-worker-linux
     restart: unless-stopped
     depends_on:
       api:
@@ -42,11 +43,15 @@ services:
       Api__BaseUrl: http://api:5080
       Api__AllowInsecureHttp: "true"
       Api__WorkerKey: ${WORKER_KEY:?Defina WORKER_KEY en .env.exporter}
-      Agent__Id: worker-01
+      Agent__Id: worker-linux-01
       Agent__DataDirectory: /data/worker
-      Agent__Version: ${WORKER_VERSION:-1.0.5}
+      Agent__Version: ${WORKER_VERSION:-1.0.9}
       Agent__Platform: Linux
       Storage__StagingRoot: /data/staging
+      Search__Enabled: ${SEARCH_ENABLED:-false}
+      Search__BaseUrl: ${SEARCH_BASE_URL:-http://meilisearch:7700}
+      Search__ApiKey: ${SEARCH_API_KEY:-}
+      Search__Index: ${SEARCH_INDEX:-hv_ocr}
       PathMappings__0__From: ${NAS_WINDOWS_ROOT:?Defina NAS_WINDOWS_ROOT en .env.exporter}
       PathMappings__0__To: /data/input
     volumes:
