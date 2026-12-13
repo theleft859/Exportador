@@ -148,8 +148,8 @@
       <div class="panel settings-panel">
         <h2>Conexión de esta consola</h2>
         <label>URL API<input [(ngModel)]="apiUrl"></label>
-        <p>En producción se utiliza tu sesión de Windows del dominio. La clave solo está disponible para desarrollo local.</p>
-        <label *ngIf="api.baseUrl === 'http://localhost:5080' || api.baseUrl === 'http://127.0.0.1:5080'">Clave de desarrollo (opcional)<input type="password" [(ngModel)]="apiKey" autocomplete="off"></label>
+        <p>Ingresa la clave local configurada en producción. Se conserva solo durante esta sesión del navegador.</p>
+        <label>Clave de acceso<input type="password" [(ngModel)]="apiKey" autocomplete="off"></label>
         <div class="actions"><button class="primary" (click)="saveSettings()">Guardar</button></div>
       </div>
     </section>
