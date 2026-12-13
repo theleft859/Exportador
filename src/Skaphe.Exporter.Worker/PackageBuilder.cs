@@ -75,7 +75,7 @@ public sealed class PackageBuilder(IConfiguration cfg, ProcessRunner runner, ILo
     }
 }
 
-public sealed record DeliveryProfile(bool EmitManifest, bool EmitMetadataJson, bool EmitTextArtifacts, bool EmitQualityReport, bool EmitExceptions, bool EmitMetadataXml = false, int MaxFileNameLength = 180, bool RequireCompleteExpedient = false, string[]? RequiredMetadata = null)
+public sealed record DeliveryProfile(bool EmitManifest, bool EmitMetadataJson, bool EmitTextArtifacts, bool EmitQualityReport, bool EmitExceptions, bool EmitMetadataXml = false, int MaxFileNameLength = 180, bool RequireCompleteExpedient = false, string[]? RequiredMetadata = null, bool ReplaceOriginal = false)
 {
     public static DeliveryProfile Parse(string json)
     {

@@ -53,6 +53,7 @@ export class AppComponent implements OnInit, OnDestroy {
   directOcrProjectId = '';
   directOcrOutputRoot = '';
   directOcrPaths: string[] = [];
+  directOcrReplaceOriginal = false;
 
   project: any = this.emptyProject();
   exportForm: any = { projectId: '', batchId: '', sourcePdfPath: '', options: {} };
@@ -96,8 +97,8 @@ export class AppComponent implements OnInit, OnDestroy {
 
   async startDirectOcr(): Promise<void> {
     await this.run(async () => {
-      if (!this.directOcrProjectId || !this.directOcrOutputRoot || !this.directOcrPaths.length) throw new Error('Selecciona proyecto, carpeta de salida y TXT.');
-      const result = await this.api.post<any>('/api/v1/ocr-direct', { projectId: this.directOcrProjectId, outputRoot: this.directOcrOutputRoot, pdfPaths: this.directOcrPaths, ocrLanguage: 'spa', maxWorkers: 40, maxConcurrentJobsPerWorker: 5 });
+      if (!this.directOcrProjectId || (!this.directOcrReplaceOriginal && !this.directOcrOutputRoot) || !this.directOcrPaths.length) throw new Error('Selecciona proyecto, salida/TXT y TXT.');
+      const result = await this.api.post<any>('/api/v1/ocr-direct', { projectId: this.directOcrProjectId, outputRoot: this.directOcrOutputRoot || '.', pdfPaths: this.directOcrPaths, ocrLanguage: 'spa', maxWorkers: 40, maxConcurrentJobsPerWorker: 5, replaceOriginal: this.directOcrReplaceOriginal });
       this.message = `OCR directo enviado: ${result.total} PDFs en el lote ${result.batchId}.`;
       await this.refreshAll();
     });

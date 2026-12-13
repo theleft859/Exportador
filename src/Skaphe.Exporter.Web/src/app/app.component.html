@@ -54,8 +54,9 @@
         <div class="panel-title"><div><h2>OCR directo</h2><p>Carga un TXT con una ruta UNC por línea. Se conserva el nombre del PDF en la carpeta de salida.</p></div></div>
         <div class="form-grid">
           <label>Proyecto<select [(ngModel)]="directOcrProjectId"><option value="">Selecciona…</option><option *ngFor="let p of projects" [value]="p.id">{{p.code}} — {{p.name}}</option></select></label>
-          <label>Carpeta de salida<input [(ngModel)]="directOcrOutputRoot" placeholder="\\\\servidor\\salida\\ocr"></label>
+          <label>Carpeta de salida<input [(ngModel)]="directOcrOutputRoot" [disabled]="directOcrReplaceOriginal" placeholder="\\\\servidor\\salida\\ocr"></label>
           <label class="wide">Archivo TXT<input type="file" accept=".txt,text/plain" (change)="loadDirectOcrFile($event)"></label>
+          <label class="wide checkbox"><input type="checkbox" [(ngModel)]="directOcrReplaceOriginal"> Reemplazar el PDF original en la misma ruta y conservar el mismo nombre (solo se reemplaza si el OCR termina correctamente).</label>
         </div>
         <p *ngIf="directOcrPaths.length">{{directOcrPaths.length}} PDFs listos para enviar. Se procesarán hasta 5 por worker.</p>
         <div class="actions"><button class="primary" [disabled]="loading" (click)="startDirectOcr()">Enviar OCR a la cola</button></div>

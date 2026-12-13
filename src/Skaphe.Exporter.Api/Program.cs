@@ -123,6 +123,8 @@ api.MapPost("/api/v1/ocr-direct", async (DirectOcrRequest r, AppDbContext db, Ca
     var batchId = "OCR-" + DateTime.UtcNow.ToString("yyyyMMddHHmmss") + "-" + Guid.NewGuid().ToString("N")[..8];
     var project = JsonSerializer.Deserialize<Project>(JsonSerializer.Serialize(sourceProject))!;
     project.OutputRoot = r.OutputRoot.Trim(); project.FolderTemplate = ""; project.FileNameTemplate = "{RECORD_KEY}.pdf";
+    if (r.ReplaceOriginal)
+        project.DeliveryProfileJson = "{\"emitManifest\":false,\"emitMetadataJson\":false,\"emitTextArtifacts\":false,\"emitQualityReport\":false,\"emitExceptions\":false,\"emitMetadataXml\":false,\"replaceOriginal\":true}";
     project.OcrMode = "ALWAYS"; project.OcrLanguage = r.OcrLanguage; project.EmbedMetadata = false; project.EmbedXmp = false;
     project.PdfAProfile = "NONE"; project.CompressionEnabled = false; project.MaxWorkers = r.MaxWorkers; project.MaxConcurrentJobsPerWorker = r.MaxConcurrentJobsPerWorker;
     var exports = new List<ExportRequestEntity>();

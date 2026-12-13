@@ -12,8 +12,9 @@ public sealed class PdfProcessor(IConfiguration cfg, ProcessRunner runner, Exter
     {
         var sourcePath = PathMapper.Translate(job.SourcePdfPath, job.Project.SourceWindowsRoot, job.Project.SourceLinuxRoot, cfg);
         var stagingRoot = PathMapper.Translate(job.Project.StagingRoot, cfg);
+        var replaceOriginal = IsReplaceOriginal(job.Project.DeliveryProfileJson);
         if (!File.Exists(sourcePath)) throw new FileNotFoundException("No existe el PDF origen o el Worker no tiene acceso.", sourcePath);
-        var destination = TemplateRenderer.BuildOutputPath(job, stagingRoot);
+        var destination = replaceOriginal ? sourcePath : TemplateRenderer.BuildOutputPath(job, stagingRoot);
         Directory.CreateDirectory(Path.GetDirectoryName(destination)!);
         using var destinationLock = new FileStream(destination + ".lock", FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
         var recipe = Convert.ToHexString(SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(JsonSerializer.Serialize(new
@@ -29,7 +30,7 @@ public sealed class PdfProcessor(IConfiguration cfg, ProcessRunner runner, Exter
             if (saved != destination) File.Move(ready, destination);
             return new ProcessResult(destination, receipt.Sha256, new FileInfo(destination).Length);
         }
-        if (File.Exists(destination)) throw new IOException("Destino existente sin recibo verificable; no se sobrescribe.");
+        if (File.Exists(destination) && !replaceOriginal) throw new IOException("Destino existente sin recibo verificable; no se sobrescribe.");
         var work = Path.Combine(dataDirectory, "jobs", job.JobId.ToString("N"), job.LeaseToken.ToString("N"));
         Directory.CreateDirectory(work);
 
@@ -69,7 +70,7 @@ public sealed class PdfProcessor(IConfiguration cfg, ProcessRunner runner, Exter
         Directory.CreateDirectory(Path.GetDirectoryName(destination)!);
 
         ct.ThrowIfCancellationRequested();
-        if (File.Exists(destination)) throw new IOException("El destino apareció durante el procesamiento; no se sobrescribe.");
+        if (File.Exists(destination) && !replaceOriginal) throw new IOException("El destino apareció durante el procesamiento; no se sobrescribe.");
 
         // Persist bytes and receipt before exposing the final PDF. A retry on another
         // machine can recover the same bytes without running the pipeline again.
@@ -81,7 +82,8 @@ public sealed class PdfProcessor(IConfiguration cfg, ProcessRunner runner, Exter
         await File.WriteAllTextAsync(receiptTemp, JsonSerializer.Serialize(new Receipt(recipe, hash)), ct);
         using (var durable = new FileStream(receiptTemp, FileMode.Open, FileAccess.Write, FileShare.None)) durable.Flush(true);
         File.Move(receiptTemp, receiptPath, true);
-        File.Move(ready, destination);
+        // En modo reemplazo el original solo se toca después de OCR y validaciones exitosas.
+        File.Move(ready, destination, replaceOriginal);
         try
         {
             File.SetAttributes(receiptPath, File.GetAttributes(receiptPath) | FileAttributes.Hidden);
@@ -93,6 +95,16 @@ public sealed class PdfProcessor(IConfiguration cfg, ProcessRunner runner, Exter
     }
 
     private sealed record Receipt(string Recipe, string Sha256);
+
+    private static bool IsReplaceOriginal(string json)
+    {
+        try
+        {
+            using var doc = JsonDocument.Parse(json ?? "{}");
+            return doc.RootElement.TryGetProperty("replaceOriginal", out var value) && value.ValueKind == JsonValueKind.True;
+        }
+        catch { return false; }
+    }
 
     private static void Split(string source, string output, int pageStart, int pageEnd)
     {
