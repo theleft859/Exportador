@@ -78,6 +78,9 @@ public sealed class InputValidation : IEndpointFilter
                 if (r.Options?.OcrMode is { } ocr && !Choice(ocr, "DISABLED", "AUTO", "ALWAYS")) return "OCR inválido.";
                 if (r.Options?.PdfAProfile is { } pdfa && !Choice(pdfa, "NONE", "PDF/A-1B", "PDF/A-2B", "PDF/A-3B")) return "PDF/A inválido.";
                 break;
+            case DirectOcrRequest r:
+                if (r.ProjectId == Guid.Empty || r.PdfPaths is null || r.PdfPaths.Count is < 1 or > 100000 || r.PdfPaths.Any(p => !PathOk(p)) || !PathOk(r.OutputRoot) || !Regex.IsMatch(r.OcrLanguage ?? "", "^[a-zA-Z_]+(\\+[a-zA-Z_]+)*$") || r.MaxWorkers is < 1 or > 10000 || r.MaxConcurrentJobsPerWorker is < 1 or > 64) return "Configuración OCR directa inválida.";
+                break;
             case WorkerRegisterRequest r when !Text(r.AgentId) || !Text(r.Hostname) || !Text(r.Version) || !Choice(r.Platform, "Linux", "Windows"): return "Agente inválido.";
             case WorkerHeartbeatRequest r when !Text(r.AgentId) || !Text(r.Hostname) || !Text(r.Version) || !Percent(r.CpuFreePercent) || !Percent(r.RamFreePercent) || r.CurrentJobs < 0 || !Choice(r.Status, "AVAILABLE", "BUSY", "RESOURCE_PRESSURE", "ERROR") || !Choice(r.Platform, "Linux", "Windows") || r.LastError?.Length > 4000: return "Telemetría inválida.";
             case WorkerLeaseRequest r when !Text(r.AgentId) || !Percent(r.CpuFreePercent) || !Percent(r.RamFreePercent) || !Choice(r.Platform, "Linux", "Windows"): return "Recursos inválidos.";

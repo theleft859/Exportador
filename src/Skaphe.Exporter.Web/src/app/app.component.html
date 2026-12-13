@@ -8,6 +8,7 @@
       <button [class.active]="tab==='dashboard'" (click)="selectTab('dashboard')">▦ Dashboard</button>
       <button [class.active]="tab==='projects'" (click)="selectTab('projects')">◫ Proyectos</button>
       <button [class.active]="tab==='exports'" (click)="selectTab('exports')">⇄ Exportaciones</button>
+      <button [class.active]="tab==='ocr-direct'" (click)="selectTab('ocr-direct')">◎ OCR directo</button>
       <button [class.active]="tab==='workers'" (click)="selectTab('workers')">◉ Agentes</button>
       <button [class.active]="tab==='settings'" (click)="selectTab('settings')">⚙ Configuración</button>
       <button [class.active]="tab==='mapping'" (click)="selectTab('mapping')">⇆ Mapeo de datos</button>
@@ -46,6 +47,18 @@
         <div class="chart-row" *ngFor="let p of chartProjects"><span>{{p.name}}<small>{{p.code}}</small></span><div class="chart-track"><div *ngFor="let s of chartStates" [style.background]="s.color" [style.width.%]="stateCount(s.key,p.id)*100/maxProjectTotal" [title]="s.label + ': ' + stateCount(s.key,p.id)"></div></div><strong>{{projectTotal(p.id)}}</strong></div>
         <p *ngIf="!expeditionTotal">No hay expedientes para esta selección.</p>
         <p>Cada ejecución de exportación cuenta como un expediente. Las nuevas ejecuciones del mismo lote se cuentan por separado.</p>
+      </div>
+    </section>
+    <section *ngIf="tab==='ocr-direct'">
+      <div class="panel">
+        <div class="panel-title"><div><h2>OCR directo</h2><p>Carga un TXT con una ruta UNC por línea. Se conserva el nombre del PDF en la carpeta de salida.</p></div></div>
+        <div class="form-grid">
+          <label>Proyecto<select [(ngModel)]="directOcrProjectId"><option value="">Selecciona…</option><option *ngFor="let p of projects" [value]="p.id">{{p.code}} — {{p.name}}</option></select></label>
+          <label>Carpeta de salida<input [(ngModel)]="directOcrOutputRoot" placeholder="\\\\servidor\\salida\\ocr"></label>
+          <label class="wide">Archivo TXT<input type="file" accept=".txt,text/plain" (change)="loadDirectOcrFile($event)"></label>
+        </div>
+        <p *ngIf="directOcrPaths.length">{{directOcrPaths.length}} PDFs listos para enviar. Se procesarán hasta 5 por worker.</p>
+        <div class="actions"><button class="primary" [disabled]="loading" (click)="startDirectOcr()">Enviar OCR a la cola</button></div>
       </div>
     </section>
     <section *ngIf="tab==='projects'">

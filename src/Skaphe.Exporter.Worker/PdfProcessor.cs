@@ -97,6 +97,8 @@ public sealed class PdfProcessor(IConfiguration cfg, ProcessRunner runner, Exter
     private static void Split(string source, string output, int pageStart, int pageEnd)
     {
         using var input = PdfReader.Open(source, PdfDocumentOpenMode.Import);
+        // Direct OCR jobs use Int32.MaxValue as an explicit whole-document marker.
+        if (pageEnd == int.MaxValue) pageEnd = input.PageCount;
         if (pageStart < 1 || pageEnd > input.PageCount || pageEnd < pageStart)
             throw new InvalidOperationException($"Rango {pageStart}-{pageEnd} inválido para PDF de {input.PageCount} páginas.");
         using var doc = new PdfDocument();

@@ -115,6 +115,35 @@ api.MapPost("/api/v1/exports", async (CreateExportRequest r, ExportPlanner plann
     catch (InvalidOperationException ex) { return Results.BadRequest(new { error = ex.Message }); }
 });
 
+api.MapPost("/api/v1/ocr-direct", async (DirectOcrRequest r, AppDbContext db, CancellationToken ct) =>
+{
+    var sourceProject = await db.Projects.AsNoTracking().FirstOrDefaultAsync(x => x.Id == r.ProjectId, ct);
+    if (sourceProject is null) return Results.NotFound(new { error = "PROJECT_NOT_FOUND" });
+    if (!sourceProject.Active) return Results.BadRequest(new { error = "PROJECT_INACTIVE" });
+    var batchId = "OCR-" + DateTime.UtcNow.ToString("yyyyMMddHHmmss") + "-" + Guid.NewGuid().ToString("N")[..8];
+    var project = JsonSerializer.Deserialize<Project>(JsonSerializer.Serialize(sourceProject))!;
+    project.OutputRoot = r.OutputRoot.Trim(); project.FolderTemplate = ""; project.FileNameTemplate = "{RECORD_KEY}.pdf";
+    project.OcrMode = "ALWAYS"; project.OcrLanguage = r.OcrLanguage; project.EmbedMetadata = false; project.EmbedXmp = false;
+    project.PdfAProfile = "NONE"; project.CompressionEnabled = false; project.MaxWorkers = r.MaxWorkers; project.MaxConcurrentJobsPerWorker = r.MaxConcurrentJobsPerWorker;
+    var exports = new List<ExportRequestEntity>();
+    var records = new List<ExportRecord>();
+    var jobs = new List<ExportJob>();
+    foreach (var rawPath in r.PdfPaths.Select(x => x.Trim()).Where(x => x.Length > 0).Distinct(StringComparer.OrdinalIgnoreCase))
+    {
+        var path = rawPath;
+        var name = Path.GetFileNameWithoutExtension(path);
+        if (string.IsNullOrWhiteSpace(name)) continue;
+        var export = new ExportRequestEntity { ProjectId = sourceProject.Id, ProjectSnapshotJson = JsonSerializer.Serialize(project), BatchId = batchId, SourcePdfPath = path, TotalJobs = 1, Status = "QUEUED" };
+        var record = new ExportRecord { Export = export, RecordKey = name, PageStart = 1, PageEnd = int.MaxValue, MetadataJson = "{}" };
+        records.Add(record);
+        jobs.Add(new ExportJob { Export = export, ExportRecord = record, Status = "PENDING" });
+        exports.Add(export);
+    }
+    if (exports.Count == 0) return Results.BadRequest(new { error = "NO_VALID_PDF_PATHS" });
+    db.Exports.AddRange(exports); db.ExportRecords.AddRange(records); db.ExportJobs.AddRange(jobs); await db.SaveChangesAsync(ct);
+    return Results.Ok(new { batchId, total = exports.Count, exportIds = exports.Select(x => x.Id) });
+});
+
 api.MapGet("/api/v1/exports", async (AppDbContext db) =>
     Results.Ok(await db.Exports.AsNoTracking().Include(x => x.Project).OrderByDescending(x => x.RequestedAtUtc).Take(200).ToListAsync()));
 

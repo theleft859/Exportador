@@ -4,7 +4,7 @@ import { FormsModule } from '@angular/forms';
 import { ApiService } from './api.service';
 import { MappingComponent } from './mapping.component';
 
-type Tab = 'dashboard' | 'projects' | 'exports' | 'workers' | 'settings' | 'mapping';
+type Tab = 'dashboard' | 'projects' | 'exports' | 'workers' | 'settings' | 'mapping' | 'ocr-direct';
 
 @Component({
   selector: 'app-root',
@@ -50,6 +50,9 @@ export class AppComponent implements OnInit, OnDestroy {
   workers: any[] = [];
   apiUrl = '';
   apiKey = '';
+  directOcrProjectId = '';
+  directOcrOutputRoot = '';
+  directOcrPaths: string[] = [];
 
   project: any = this.emptyProject();
   exportForm: any = { projectId: '', batchId: '', sourcePdfPath: '', options: {} };
@@ -82,6 +85,23 @@ export class AppComponent implements OnInit, OnDestroy {
   }
 
   async selectTab(tab: Tab): Promise<void> { this.tab = tab; await this.refreshTab(); }
+
+  async loadDirectOcrFile(event: Event): Promise<void> {
+    const input = event.target as HTMLInputElement;
+    const file = input.files?.[0]; if (!file) return;
+    const text = await file.text();
+    this.directOcrPaths = text.split(/\r?\n/).map(x => x.trim()).filter(x => x && !x.startsWith('#'));
+    this.message = `${this.directOcrPaths.length} rutas cargadas.`;
+  }
+
+  async startDirectOcr(): Promise<void> {
+    await this.run(async () => {
+      if (!this.directOcrProjectId || !this.directOcrOutputRoot || !this.directOcrPaths.length) throw new Error('Selecciona proyecto, carpeta de salida y TXT.');
+      const result = await this.api.post<any>('/api/v1/ocr-direct', { projectId: this.directOcrProjectId, outputRoot: this.directOcrOutputRoot, pdfPaths: this.directOcrPaths, ocrLanguage: 'spa', maxWorkers: 40, maxConcurrentJobsPerWorker: 5 });
+      this.message = `OCR directo enviado: ${result.total} PDFs en el lote ${result.batchId}.`;
+      await this.refreshAll();
+    });
+  }
 
   async refreshAll(): Promise<void> {
     await this.run(async () => {

@@ -39,6 +39,7 @@ public sealed record ExportDivisionRequest(string RecordKey, int PageStart, int 
 public sealed record IndexDocumentRequest(JsonElement Data);
 public sealed record IndexExportPayload(string BatchId, string SourcePdfPath, List<IndexDocumentRequest> Documents, JsonElement? Context = null);
 public sealed record CreateExportRequest(Guid ProjectId, string BatchId, string SourcePdfPath, ExportOverrides? Options, List<ExportDivisionRequest>? Divisions = null, string? CallbackUrl = null, string? CallbackSecret = null, JsonElement? IndexPayload = null);
+public sealed record DirectOcrRequest(Guid ProjectId, string OutputRoot, List<string> PdfPaths, string OcrLanguage = "spa", int MaxWorkers = 40, int MaxConcurrentJobsPerWorker = 5);
 
 public sealed record WorkerRegisterRequest(string AgentId, string Hostname, string Version, string Platform = "Linux");
 public sealed record WorkerHeartbeatRequest(string AgentId, string Hostname, string Version, double CpuFreePercent, double RamFreePercent, int CurrentJobs, string Status, string? LastError, string Platform = "Linux");
