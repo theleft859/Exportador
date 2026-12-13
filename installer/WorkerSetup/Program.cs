@@ -22,6 +22,20 @@ var ocrSetup = Path.Combine(root, "setup-ocr.ps1");
 if (File.Exists(ocrSetup))
     Run("powershell.exe", $"-NoProfile -ExecutionPolicy Bypass -File \"{ocrSetup}\" -WorkerDirectory \"{installDir}\"");
 
+var toolsRoot = Path.Combine(installDir, "tools");
+var toolEnvironment = new Dictionary<string, string?>
+{
+    ["Tools__OcrMyPdf"] = Path.Combine(toolsRoot, "ocrmypdf", "venv", "Scripts", "ocrmypdf.exe"),
+    ["Tools__PdfToText"] = Path.Combine(toolsRoot, "pdftotext", "pdftotext.exe"),
+    ["Tools__Ghostscript"] = Path.Combine(toolsRoot, "ghostscript", "bin", "gswin64c.exe"),
+    ["Tools__ExifTool"] = Path.Combine(toolsRoot, "exiftool", "exiftool.exe"),
+    ["Tools__VeraPdf"] = Path.Combine(toolsRoot, "verapdf-runtime", "verapdf-portable.bat"),
+    ["Tools__Tesseract"] = Path.Combine(toolsRoot, "tesseract", "tesseract.exe"),
+    ["Tools__PdfADefinitionFile"] = Path.Combine(toolsRoot, "pdfa", "PDFA_def.ps"),
+    ["Tools__IccProfile"] = Path.Combine(toolsRoot, "pdfa", "srgb.icc")
+};
+foreach (var item in toolEnvironment) Environment.SetEnvironmentVariable(item.Key, item.Value, EnvironmentVariableTarget.Machine);
+
 var env = new Dictionary<string,string?> {
     ["Api__BaseUrl"] = settings.ApiBaseUrl, ["Api__WorkerKey"] = settings.WorkerKey,
     ["Api__AllowInsecureHttp"] = settings.AllowInsecureHttp ? "true" : "false",
