@@ -1,0 +1,13 @@
+{
+  "ApiBaseUrl": "http://192.168.11.44:5080",
+  "WorkerKey": "REEMPLAZAR_CON_LA_CLAVE",
+  "AgentId": "",
+  "MaxConcurrentJobs": 5,
+  "Version": "1.0.14",
+  "ServiceName": "SkapheDocumentExportWorker",
+  "InstallDirectory": "C:\\SkapheExporter\\Worker",
+  "DataDirectory": "C:\\SkapheExporter\\WorkerData",
+  "AllowInsecureHttp": true,
+  "ServiceAccount": "DOMINIO\\svc_skaphe_worker",
+  "ServicePassword": "REEMPLAZAR_SIN_GUARDAR_EN_GIT"
+}
