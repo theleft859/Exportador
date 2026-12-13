@@ -20,7 +20,8 @@ public sealed class WorkerService(
     {
         _dataDirectory = ResolveDataDirectory();
         Directory.CreateDirectory(_dataDirectory);
-        _agentId = cfg["Agent:Id"] ?? LoadOrCreateAgentId();
+        // Use the machine hostname as the stable worker identity by default.
+        _agentId = string.IsNullOrWhiteSpace(cfg["Agent:Id"]) ? Environment.MachineName : cfg["Agent:Id"]!;
 
         while (!stoppingToken.IsCancellationRequested)
         {
@@ -126,12 +127,4 @@ public sealed class WorkerService(
         return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "Skaphe", "DocumentExporter", "Worker");
     }
 
-    private string LoadOrCreateAgentId()
-    {
-        var path = Path.Combine(_dataDirectory, "agent-id.txt");
-        if (File.Exists(path)) return File.ReadAllText(path).Trim();
-        var id = $"{_hostname}-{Guid.NewGuid():N}";
-        File.WriteAllText(path, id);
-        return id;
-    }
 }

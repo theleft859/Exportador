@@ -34,6 +34,24 @@ public sealed class SecurityTests
         if (!allowed) Assert.Equal(403, ctx.Response.StatusCode);
     }
 
+    [Fact]
+    public async Task WorkerListUsesUiAuthenticationInsteadOfWorkerKey()
+    {
+        var cfg = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?> {
+            ["Security:Mode"] = "ApiKey", ["Security:ApiKey"] = "A".PadRight(32, 'A'),
+            ["Security:WorkerKeys:worker-linux-01"] = "W".PadRight(32, 'W'),
+            ["Security:AllowedOrigins:0"] = "https://exportador.skaphe.com"
+        }).Build();
+        using var services = new ServiceCollection().AddSingleton<IConfiguration>(cfg).AddSingleton<IHostEnvironment>(new TestEnvironment()).BuildServiceProvider();
+        var ctx = new DefaultHttpContext { RequestServices = services };
+        ctx.Request.Method = "GET"; ctx.Request.Path = "/api/v1/workers";
+        ctx.Request.Headers["X-API-Key"] = "A".PadRight(32, 'A');
+        var invoked = false;
+        await ApiSecurity.Authenticate(ctx, _ => { invoked = true; return Task.CompletedTask; });
+        Assert.True(invoked);
+        Assert.Equal(200, ctx.Response.StatusCode);
+    }
+
     private sealed class TestEnvironment : IHostEnvironment
     {
         public string EnvironmentName { get; set; } = "Development";

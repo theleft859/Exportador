@@ -30,6 +30,7 @@ app.UseExceptionHandler(handler => handler.Run(async ctx =>
     var detail = app.Environment.IsDevelopment() ? ex?.GetBaseException().Message : null;
     await ctx.Response.WriteAsJsonAsync(new { error = code, traceId = ctx.TraceIdentifier, detail });
 }));
+app.UseMiddleware<RequestAuditMiddleware>();
 app.UseCors();
 app.UseDefaultFiles();
 app.UseStaticFiles();
@@ -363,6 +364,7 @@ static void ApplyProject(Project p, ProjectUpsertRequest r)
     p.RequirePdfAValidation = p.PdfAProfile != "NONE";
     p.EmbedMetadata = r.EmbedMetadata; p.EmbedXmp = r.EmbedXmp; p.MetadataMapJson = string.IsNullOrWhiteSpace(r.MetadataMapJson) ? "{}" : r.MetadataMapJson;
     p.DeliveryProfileJson = string.IsNullOrWhiteSpace(r.DeliveryProfileJson) ? "{}" : r.DeliveryProfileJson;
+    p.IndexProfileJson = string.IsNullOrWhiteSpace(r.IndexProfileJson) ? "{}" : r.IndexProfileJson;
     p.MinCpuFreePercent = Math.Clamp(r.MinCpuFreePercent, 0, 100); p.MinRamFreePercent = Math.Clamp(r.MinRamFreePercent, 0, 100);
     p.MaxWorkers = Math.Max(1, r.MaxWorkers); p.MaxConcurrentJobsPerWorker = Math.Max(1, r.MaxConcurrentJobsPerWorker); p.AllowApiOverrides = r.AllowApiOverrides;
 }

@@ -6,18 +6,21 @@ builder.Configuration.AddEnvironmentVariables().AddCommandLine(args);
 ConfigureBundledToolEnvironment(builder.Configuration);
 if ((builder.Configuration["Api:WorkerKey"]?.Length ?? 0) < 32)
     throw new InvalidOperationException("Configure Api:WorkerKey with at least 32 characters in a secret source.");
-if (!builder.Environment.IsDevelopment() && (string.IsNullOrWhiteSpace(builder.Configuration["Agent:Id"]) || !Uri.TryCreate(builder.Configuration["Api:BaseUrl"], UriKind.Absolute, out var apiUri) || (apiUri.Scheme != "https" && !builder.Configuration.GetValue<bool>("Api:AllowInsecureHttp"))))
-    throw new InvalidOperationException("Production requires Agent:Id and an HTTPS API endpoint.");
+if (!builder.Environment.IsDevelopment() && (!Uri.TryCreate(builder.Configuration["Api:BaseUrl"], UriKind.Absolute, out var apiUri) || (apiUri.Scheme != "https" && !builder.Configuration.GetValue<bool>("Api:AllowInsecureHttp"))))
+    throw new InvalidOperationException("Production requires an HTTPS API endpoint.");
 builder.Services.AddWindowsService(options => options.ServiceName = "Skaphe Document Export Worker");
 builder.Services.AddHttpClient<ExporterApiClient>();
 builder.Services.AddHttpClient<MeilisearchClient>();
 builder.Services.AddHttpClient<ExternalPdfService>(client => client.Timeout = TimeSpan.FromSeconds(builder.Configuration.GetValue("ExternalPdfService:TimeoutSeconds", 120)));
 builder.Services.AddSingleton<ResourceMonitor>();
 builder.Services.AddSingleton<ProcessRunner>();
+builder.Services.AddSingleton<ToolingValidator>();
 builder.Services.AddSingleton<PackageBuilder>();
 builder.Services.AddSingleton<PdfProcessor>();
 builder.Services.AddSingleton<OcrIndexer>();
 builder.Services.AddHostedService<WorkerService>();
+using (var startupProvider = builder.Services.BuildServiceProvider())
+    startupProvider.GetRequiredService<ToolingValidator>().Validate();
 await builder.Build().RunAsync();
 
 static void ConfigureBundledToolEnvironment(IConfiguration cfg)

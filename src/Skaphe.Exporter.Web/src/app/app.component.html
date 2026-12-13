@@ -76,6 +76,7 @@
           <label class="check"><input type="checkbox" [(ngModel)]="project.clean"> Limpieza OCR</label>
           <label class="wide">Mapeo metadata JSON<textarea [(ngModel)]="project.metadataMapJson" rows="3"></textarea></label>
           <label class="wide">Perfil del paquete documental<textarea [(ngModel)]="project.deliveryProfileJson" rows="4" placeholder='{"emitManifest":true,"emitMetadataJson":true,"emitMetadataXml":false,"requiredMetadata":[]}'></textarea><small>Configura manifiesto, metadata JSON/XML, texto, calidad, excepciones y campos obligatorios por proyecto.</small></label>
+          <label class="wide">Perfil del endpoint de indexación<textarea [(ngModel)]="project.indexProfileJson" rows="3" placeholder='{"recordKey":"documento.id","pageStart":"paginas.inicio","pageEnd":"paginas.fin","metadataPath":"metadata"}'></textarea><small>Mapea el payload genérico del endpoint a recordKey, páginas y metadata sin acoplar el exportador al sistema origen.</small></label>
         </div>
         <h3>Recursos</h3>
         <div class="form-grid four">
@@ -134,7 +135,8 @@
       <div class="panel settings-panel">
         <h2>Conexión de esta consola</h2>
         <label>URL API<input [(ngModel)]="apiUrl"></label>
-        <p>Se utiliza tu sesión de Windows del dominio. La clave es únicamente para el modo local de desarrollo y se conserva durante esta sesión.</p><label>Clave de desarrollo (opcional)<input type="password" [(ngModel)]="apiKey" autocomplete="off"></label>
+        <p>En producción se utiliza tu sesión de Windows del dominio. La clave solo está disponible para desarrollo local.</p>
+        <label *ngIf="api.baseUrl === 'http://localhost:5080' || api.baseUrl === 'http://127.0.0.1:5080'">Clave de desarrollo (opcional)<input type="password" [(ngModel)]="apiKey" autocomplete="off"></label>
         <div class="actions"><button class="primary" (click)="saveSettings()">Guardar</button></div>
       </div>
     </section>

@@ -59,6 +59,7 @@ public sealed class InputValidation : IEndpointFilter
                 if (!Choice(p.IndexSourceType, "Internal", "PostgreSql", "SqlServer")) return "Fuente de indexación inválida.";
                 if (!Choice(p.IndexSourceType, "Internal") && (!Text(p.IndexConnectionKey) || !Text(p.IndexQuery, 20000))) return "Conexión y consulta requeridas.";
                 if (p.MetadataMapJson?.Length > 16000 || !JsonObject(p.MetadataMapJson)) return "Mapeo de metadata debe ser un objeto JSON.";
+                if (p.IndexProfileJson?.Length > 16000 || !JsonObject(p.IndexProfileJson)) return "Perfil de indexación debe ser un objeto JSON.";
                 try { if (JsonSerializer.Deserialize<Dictionary<string,string>>(p.MetadataMapJson!)!.Any(x => !Text(x.Key) || !Text(x.Value))) return "Mapeo de metadata inválido."; } catch { return "Mapeo de metadata debe contener valores de texto."; }
                 if (!Percent(p.MinCpuFreePercent) || !Percent(p.MinRamFreePercent) || p.MaxWorkers is < 1 or > 10000 || p.MaxConcurrentJobsPerWorker is < 1 or > 64) return "Límites de recursos inválidos.";
                 break;
@@ -73,12 +74,13 @@ public sealed class InputValidation : IEndpointFilter
                     if (r.Divisions.Select(d => d.RecordKey).Distinct(StringComparer.OrdinalIgnoreCase).Count() != r.Divisions.Count) return "recordKey debe ser único dentro de divisions.";
                 }
                 if (r.ProjectId == Guid.Empty || !Text(r.BatchId) || !PathOk(r.SourcePdfPath)) return "Proyecto, lote y PDF con ruta absoluta requeridos.";
+                if (r.IndexPayload is { } payload && (payload.ValueKind != JsonValueKind.Object || !payload.TryGetProperty("documents", out var docs) || docs.ValueKind != JsonValueKind.Array || docs.GetArrayLength() == 0)) return "indexPayload debe contener documents[].";
                 if (r.Options?.OcrMode is { } ocr && !Choice(ocr, "DISABLED", "AUTO", "ALWAYS")) return "OCR inválido.";
                 if (r.Options?.PdfAProfile is { } pdfa && !Choice(pdfa, "NONE", "PDF/A-1B", "PDF/A-2B", "PDF/A-3B")) return "PDF/A inválido.";
                 break;
-            case WorkerRegisterRequest r when !Text(r.AgentId) || !Text(r.Hostname) || !Text(r.Version): return "Agente inválido.";
-            case WorkerHeartbeatRequest r when !Text(r.AgentId) || !Text(r.Hostname) || !Text(r.Version) || !Percent(r.CpuFreePercent) || !Percent(r.RamFreePercent) || r.CurrentJobs < 0 || !Choice(r.Status, "AVAILABLE", "BUSY", "RESOURCE_PRESSURE", "ERROR") || r.LastError?.Length > 4000: return "Telemetría inválida.";
-            case WorkerLeaseRequest r when !Text(r.AgentId) || !Percent(r.CpuFreePercent) || !Percent(r.RamFreePercent): return "Recursos inválidos.";
+            case WorkerRegisterRequest r when !Text(r.AgentId) || !Text(r.Hostname) || !Text(r.Version) || !Choice(r.Platform, "Linux", "Windows"): return "Agente inválido.";
+            case WorkerHeartbeatRequest r when !Text(r.AgentId) || !Text(r.Hostname) || !Text(r.Version) || !Percent(r.CpuFreePercent) || !Percent(r.RamFreePercent) || r.CurrentJobs < 0 || !Choice(r.Status, "AVAILABLE", "BUSY", "RESOURCE_PRESSURE", "ERROR") || !Choice(r.Platform, "Linux", "Windows") || r.LastError?.Length > 4000: return "Telemetría inválida.";
+            case WorkerLeaseRequest r when !Text(r.AgentId) || !Percent(r.CpuFreePercent) || !Percent(r.RamFreePercent) || !Choice(r.Platform, "Linux", "Windows"): return "Recursos inválidos.";
             case RenewJobRequest r when !Text(r.AgentId) || r.LeaseToken == Guid.Empty: return "Lease inválido.";
             case CompleteJobRequest r when !Text(r.AgentId) || r.LeaseToken == Guid.Empty || !PathOk(r.OutputPath) || r.OutputBytes <= 0 || !Regex.IsMatch(r.Sha256 ?? "", "^[A-Fa-f0-9]{64}$"): return "Resultado inválido.";
             case FailJobRequest r when !Text(r.AgentId) || r.LeaseToken == Guid.Empty || !Text(r.Error, 64000): return "Fallo inválido.";

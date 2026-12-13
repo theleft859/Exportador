@@ -34,10 +34,11 @@ public sealed class Project
     public bool EmbedXmp { get; set; }
     public string MetadataMapJson { get; set; } = "{}";
     public string DeliveryProfileJson { get; set; } = "{}";
+    public string IndexProfileJson { get; set; } = "{}";
 
     public double MinCpuFreePercent { get; set; } = 50;
     public double MinRamFreePercent { get; set; } = 50;
-    public int MaxWorkers { get; set; } = 30;
+    public int MaxWorkers { get; set; } = 40;
     public int MaxConcurrentJobsPerWorker { get; set; } = 1;
     public bool AllowApiOverrides { get; set; } = true;
 
@@ -133,6 +134,12 @@ public sealed class AuditEvent
     public string Action { get; set; } = "";
     public string Resource { get; set; } = "";
     public int StatusCode { get; set; }
+    public string TraceId { get; set; } = "";
+    public string RequestBody { get; set; } = "";
+    public string ResponseBody { get; set; } = "";
+    public string? ClientIp { get; set; }
+    public long DurationMs { get; set; }
+    public bool Succeeded { get; set; }
 }
 
 public sealed class WorkerAgent

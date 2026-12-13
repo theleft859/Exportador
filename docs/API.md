@@ -96,3 +96,15 @@ Cada respuesta de lease añade leaseToken (UUID). Renew, complete y fail requier
 - GET /api/v1/audit: últimas 200 mutaciones auditadas.
 
 Las entradas inválidas devuelven 400; duplicados de índices únicos, 409; agente/clave inválidos, 401; falta de permisos o un origen no autorizado para mutaciones, 403.
+# Auditoría de integraciones
+
+La API conserva cada solicitud y respuesta HTTP en `AuditEvents`, incluyendo método, ruta, actor, código HTTP, `TraceId`, duración, IP, estado de éxito y cuerpos limitados por `Audit:MaxBodyBytes`. Las claves, contraseñas, secretos y tokens se almacenan como `[REDACTED]`.
+
+Consultar los últimos eventos:
+
+```http
+GET /api/v1/audit
+```
+
+La auditoría se controla con `Audit:Enabled` y `Audit:MaxBodyBytes`. La migración `20261209130000_ExpandAuditEvents` debe aplicarse antes de activar el registro persistente en una base existente.
+

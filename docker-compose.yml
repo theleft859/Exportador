@@ -4,17 +4,21 @@ services:
     image: ${API_IMAGE:-192.168.11.42:5000/skaphe-exporter-api:1.0.9}
     container_name: skaphe-exporter-api
     restart: unless-stopped
+    hostname: worker-linux-01
     environment:
       ASPNETCORE_ENVIRONMENT: Production
       ASPNETCORE_FORWARDEDHEADERS_ENABLED: "true"
       ConnectionStrings__Default: ${EXPORTER_CONNECTION_STRING:?Defina EXPORTER_CONNECTION_STRING en .env.exporter}
       Database__ApplyMigrations: ${APPLY_MIGRATIONS:-false}
+      # Modo temporal de prueba: la consola usa API_KEY local; los workers
+      # siguen usando sus claves individuales X-Worker-Key.
       Security__Mode: ApiKey
       # Solo para el tráfico interno del compose; publicar 5080 detrás de HTTPS/reverse proxy.
       Security__AllowInsecureTransport: "true"
       Security__ApiKey: ${API_KEY:?Defina API_KEY en .env.exporter}
-      Security__WorkerKey: ${WORKER_KEY:?Defina WORKER_KEY en .env.exporter}
-      Security__AllowedOrigins__0: ${WEB_ORIGIN:-http://localhost:5080}
+      # Credencial común de la flota Windows; cada equipo conserva un Agent__Id distinto.
+      Security__WorkerKey: ${WORKER_WINDOWS_KEY:?Defina WORKER_WINDOWS_KEY en .env.exporter}
+      Security__AllowedOrigins__0: ${WEB_ORIGIN:?Defina WEB_ORIGIN en .env.exporter}
       Security__AllowedOutputRoots__0: /data/output
       Security__AllowedOutputRoots__1: /data/staging
       Security__AllowedSourceRoots__0: /data/input
@@ -43,10 +47,11 @@ services:
       Api__BaseUrl: http://api:5080
       Api__AllowInsecureHttp: "true"
       Api__WorkerKey: ${WORKER_KEY:?Defina WORKER_KEY en .env.exporter}
-      Agent__Id: worker-linux-01
+      # Agent__Id se deriva del hostname del contenedor/equipo.
       Agent__DataDirectory: /data/worker
       Agent__Version: ${WORKER_VERSION:-1.0.9}
       Agent__Platform: Linux
+      Agent__MaxConcurrentJobs: ${WORKER_MAX_CONCURRENT_JOBS:-5}
       Storage__StagingRoot: /data/staging
       Search__Enabled: ${SEARCH_ENABLED:-false}
       Search__BaseUrl: ${SEARCH_BASE_URL:-http://meilisearch:7700}

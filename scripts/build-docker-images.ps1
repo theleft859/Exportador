@@ -1,6 +1,6 @@
 param(
-    [string]$Registry = "",
-    [string]$Tag = "1.0.9"
+    [string]$Registry = "192.168.11.42:5000",
+    [string]$Tag = "1.0.12"
 )
 
 $ErrorActionPreference = 'Stop'

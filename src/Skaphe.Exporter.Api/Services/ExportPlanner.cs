@@ -27,9 +27,11 @@ public sealed class ExportPlanner(AppDbContext db, IIndexSourceService indexSour
 
         var validation = InputValidation.Validate(request);
         if (validation is not null) throw new InvalidOperationException(validation);
-        IReadOnlyList<IndexRow> rows = request.Divisions is null
-            ? await indexSource.ReadAsync(project, request.BatchId, ct)
-            : request.Divisions.Select(d => new IndexRow(d.RecordKey, d.PageStart, d.PageEnd, d.Metadata.GetRawText())).ToList();
+        IReadOnlyList<IndexRow> rows = request.IndexPayload is { } payload
+            ? IndexContractAdapter.Normalize(payload, project.IndexProfileJson, request.BatchId, request.SourcePdfPath)
+            : request.Divisions is null
+                ? await indexSource.ReadAsync(project, request.BatchId, ct)
+                : request.Divisions.Select(d => new IndexRow(d.RecordKey, d.PageStart, d.PageEnd, d.Metadata.GetRawText())).ToList();
         if (rows.Count == 0) throw new InvalidOperationException("No se encontraron registros indexados para el lote.");
 
         foreach (var row in rows)

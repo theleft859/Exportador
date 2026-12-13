@@ -1,9 +1,13 @@
 using Microsoft.EntityFrameworkCore.Migrations;
+using Microsoft.EntityFrameworkCore.Infrastructure;
+using Skaphe.Exporter.Api.Data;
 
 #nullable disable
 
 namespace Skaphe.Exporter.Api.Data.Migrations;
 
+[DbContext(typeof(AppDbContext))]
+[Migration("20261013183000_AddWorkerPlatform")]
 public partial class AddWorkerPlatform : Migration
 {
     protected override void Up(MigrationBuilder migrationBuilder)

@@ -75,7 +75,8 @@ export class AppComponent implements OnInit, OnDestroy {
       embedMetadata: true, embedXmp: false,
       metadataMapJson: '{"RADICADO":"Title","TIPO_DOCUMENTAL":"Subject","EXPEDIENTE":"Expediente"}',
       deliveryProfileJson: '{"emitManifest":true,"emitMetadataJson":true,"emitMetadataXml":false,"emitTextArtifacts":true,"emitQualityReport":true,"emitExceptions":true,"requireCompleteExpedient":false,"requiredMetadata":[]}',
-      minCpuFreePercent: 50, minRamFreePercent: 50, maxWorkers: 30, maxConcurrentJobsPerWorker: 1,
+      indexProfileJson: '{"recordKey":"recordKey","pageStart":"pageStart","pageEnd":"pageEnd","metadataPath":"metadata"}',
+      minCpuFreePercent: 50, minRamFreePercent: 50, maxWorkers: 40, maxConcurrentJobsPerWorker: 5,
       allowApiOverrides: true
     };
   }

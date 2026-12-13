@@ -63,13 +63,14 @@ public sealed class LeaseService(AppDbContext db, IConfiguration cfg, ExportStat
                 .FirstAsync(x => x.Id == candidate.Id, ct);
 
             await status.RefreshAsync(leased.ExportId, ct);
-            var options = ApplyOverrides(project, leased.Export.OptionsJson);
+            var options = ApplyOverrides(project, leased.Export.OptionsJson, request.Platform);
+            var sourcePdfPath = MapPathForPlatform(leased.Export.SourcePdfPath, project.StorageProfile, request.Platform);
             using var metadataDoc = JsonDocument.Parse(leased.ExportRecord.MetadataJson);
             return new LeaseResponse(
                 leased.Id,
                 leased.ExportId,
                 leased.Export.BatchId,
-                leased.Export.SourcePdfPath,
+                sourcePdfPath,
                 leased.ExportRecord.RecordKey,
                 leased.ExportRecord.PageStart,
                 leased.ExportRecord.PageEnd,
@@ -79,7 +80,7 @@ public sealed class LeaseService(AppDbContext db, IConfiguration cfg, ExportStat
         return null;
     }
 
-    private static EffectiveProjectOptions ApplyOverrides(Project p, string optionsJson)
+    private static EffectiveProjectOptions ApplyOverrides(Project p, string optionsJson, string platform)
     {
         ExportOverrides? o = null;
         try { o = JsonSerializer.Deserialize<ExportOverrides>(optionsJson, new JsonSerializerOptions(JsonSerializerDefaults.Web)); } catch { }
@@ -89,7 +90,8 @@ public sealed class LeaseService(AppDbContext db, IConfiguration cfg, ExportStat
         var sourceLinuxRoot = "";
         if (p.StorageProfile is { Enabled: true } storage)
         {
-            outputRoot = Path.Combine(storage.LinuxRoot, (p.OutputRelativePath ?? "").Replace('/', Path.DirectorySeparatorChar));
+            var root = platform.Equals("Windows", StringComparison.OrdinalIgnoreCase) ? storage.WindowsRoot : storage.LinuxRoot;
+            outputRoot = Path.Combine(root, (p.OutputRelativePath ?? "").Replace('/', Path.DirectorySeparatorChar));
             stagingRoot = Path.Combine(outputRoot, storage.StagingRelativePath.Replace('/', Path.DirectorySeparatorChar));
             sourceWindowsRoot = storage.SourceWindowsRoot;
             sourceLinuxRoot = storage.SourceLinuxRoot;
@@ -106,5 +108,14 @@ public sealed class LeaseService(AppDbContext db, IConfiguration cfg, ExportStat
             p.AllowApiOverrides ? o?.EmbedXmp ?? p.EmbedXmp : p.EmbedXmp,
             p.MetadataMapJson,
             p.DeliveryProfileJson);
+    }
+
+    private static string MapPathForPlatform(string path, StorageProfile? storage, string platform)
+    {
+        if (storage is not { Enabled: true }) return path;
+        var from = platform.Equals("Windows", StringComparison.OrdinalIgnoreCase) ? storage.SourceLinuxRoot : storage.SourceWindowsRoot;
+        var to = platform.Equals("Windows", StringComparison.OrdinalIgnoreCase) ? storage.SourceWindowsRoot : storage.SourceLinuxRoot;
+        if (string.IsNullOrWhiteSpace(from) || string.IsNullOrWhiteSpace(to) || !path.StartsWith(from, StringComparison.OrdinalIgnoreCase)) return path;
+        return Path.Combine(to, path[from.Length..].TrimStart('/', '\\').Replace('/', Path.DirectorySeparatorChar).Replace('\\', Path.DirectorySeparatorChar));
     }
 }

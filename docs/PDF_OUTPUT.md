@@ -4,6 +4,8 @@ En Proyectos se selecciona PDF estándar (valor API `NONE`), PDF/A-1B, PDF/A-2B,
 
 El Worker convierte los perfiles PDF/A con Ghostscript y exige veraPDF sobre el archivo final antes de publicarlo, incluso para snapshots antiguos que tenían la validación desactivada. PDF/A-2U requiere que las fuentes y caracteres Unicode sean procesables por el documento; la conformidad final la determina veraPDF. Requiere configurar Ghostscript, PdfADefinitionFile con ICC/OutputIntent y VeraPdf. La conversión o validación fallida impide publicar el resultado como conforme.
 
+El Worker declara rutas configurables para OCRmyPDF, Poppler (`pdftotext`), Ghostscript, ExifTool, veraPDF, Tesseract, `PDFA_def.ps` y el perfil ICC sRGB. Al iniciar registra el estado de cada recurso; `Tools:FailOnMissing=true` convierte una instalación incompleta en error de arranque. En Linux/Docker se deben instalar veraPDF y el perfil PDF/A en las rutas indicadas o sobrescribirlas mediante variables `Tools__*`.
+
 PDF/A-3b no incorpora adjuntos automáticamente. PDF estándar no fuerza una versión 1.7 o 2.0. Los perfiles A/U restantes, PDF/A-4, PDF/UA y PDF/X se muestran deshabilitados porque el motor actual no garantiza su generación.
 
 ## Firma y estampado mediante API externa

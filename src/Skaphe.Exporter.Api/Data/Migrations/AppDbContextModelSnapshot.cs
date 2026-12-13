@@ -276,6 +276,10 @@ namespace Skaphe.Exporter.Api.Data.Migrations
                     b.Property<DateTime>("CreatedAtUtc")
                         .HasColumnType("timestamp with time zone");
 
+                    b.Property<string>("DeliveryProfileJson")
+                        .IsRequired()
+                        .HasColumnType("text");
+
                     b.Property<bool>("Deskew")
                         .HasColumnType("boolean");
 
@@ -312,10 +316,6 @@ namespace Skaphe.Exporter.Api.Data.Migrations
                         .HasColumnType("integer");
 
                     b.Property<string>("MetadataMapJson")
-                        .IsRequired()
-                        .HasColumnType("text");
-
-                    b.Property<string>("DeliveryProfileJson")
                         .IsRequired()
                         .HasColumnType("text");
 
@@ -391,6 +391,14 @@ namespace Skaphe.Exporter.Api.Data.Migrations
                         .HasColumnType("text");
 
                     b.Property<string>("Name")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<string>("SourceLinuxRoot")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<string>("SourceWindowsRoot")
                         .IsRequired()
                         .HasColumnType("text");
 

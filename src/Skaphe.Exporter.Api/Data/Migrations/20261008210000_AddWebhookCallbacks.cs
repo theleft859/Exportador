@@ -1,8 +1,11 @@
 using Microsoft.EntityFrameworkCore.Migrations;
+using Microsoft.EntityFrameworkCore.Infrastructure;
+using Skaphe.Exporter.Api.Data;
 
 namespace Skaphe.Exporter.Api.Data.Migrations;
 
 [Migration("20261008210000_AddWebhookCallbacks")]
+[DbContext(typeof(AppDbContext))]
 public partial class AddWebhookCallbacks : Migration
 {
     protected override void Up(MigrationBuilder migrationBuilder)

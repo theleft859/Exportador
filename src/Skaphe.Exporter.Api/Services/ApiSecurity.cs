@@ -46,7 +46,11 @@ public static class ApiSecurity
         // Worker-to-API traffic is machine-to-machine and must never fall through
         // to Windows/Negotiate authorization. The UI may use Windows auth, but
         // worker registration, heartbeat, lease and job callbacks use the key.
-        var worker = ctx.Request.Path.StartsWithSegments("/api/v1/workers");
+        // Only the machine-to-machine POST endpoints use worker credentials.
+        // GET /workers and the enable/disable PUT are operator UI endpoints;
+        // treating the whole route as a worker route made the production UI
+        // receive 401 even when it supplied the configured API key/Windows auth.
+        var worker = ctx.Request.Path.StartsWithSegments("/api/v1/workers") && ctx.Request.Method == "POST";
         if (worker)
         {
             var supplied = ctx.Request.Headers["X-Worker-Key"].ToString();
@@ -94,8 +98,6 @@ public static class ApiSecurity
             await next(ctx);
             if (ctx.Response.StatusCode < 400)
             {
-                db.AuditEvents.Add(new AuditEvent { Actor = ctx.Items["Actor"]?.ToString() ?? "unknown", Action = ctx.Request.Method, Resource = ctx.Request.Path, StatusCode = ctx.Response.StatusCode });
-                await db.SaveChangesAsync(ctx.RequestAborted);
                 await tx.CommitAsync(ctx.RequestAborted);
             }
             else await tx.RollbackAsync(ctx.RequestAborted);
