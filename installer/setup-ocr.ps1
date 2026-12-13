@@ -8,8 +8,10 @@ function Find-Python {
   "$env:LocalAppData\Programs\Python\Python313\python.exe"
 ) | Where-Object { Test-Path $_ } | Select-Object -First 1
   if ($candidates) { return $candidates }
-  $launcher = (& py -3.14 -c "import sys; print(sys.executable)" 2>$null)
-  if ($launcher -and (Test-Path $launcher)) { return $launcher }
+  if (Get-Command py.exe -ErrorAction SilentlyContinue) {
+    $launcher = (& py.exe -3.14 -c "import sys; print(sys.executable)" 2>$null)
+    if ($launcher -and (Test-Path $launcher)) { return $launcher }
+  }
 }
 $python = Find-Python
 if (-not $python) {
