@@ -276,6 +276,25 @@ api.MapPost("/api/v1/workers/jobs/{id:guid}/complete", async (Guid id, CompleteJ
     if (job.Status != "LEASED" || job.LeaseOwnerAgentId != r.AgentId || job.LeaseToken != r.LeaseToken || job.LeaseUntilUtc <= DateTime.UtcNow) return Results.Conflict(new { error = "LEASE_OWNER_MISMATCH" });
     var project = job.Export.Project;
     var storage = project.StorageProfile;
+    var replaceOriginal = false;
+    try
+    {
+        using var delivery = JsonDocument.Parse(project.DeliveryProfileJson ?? "{}");
+        replaceOriginal = delivery.RootElement.TryGetProperty("replaceOriginal", out var flag) && flag.ValueKind == JsonValueKind.True;
+    }
+    catch { }
+    if (replaceOriginal)
+    {
+        // In this mode the Windows worker has already replaced the source atomically.
+        // The API may not be able to read a Windows UNC path from its Linux container,
+        // so completion is acknowledged after lease ownership validation only.
+        if (!Path.IsPathRooted(r.OutputPath)) return Results.BadRequest(new { error = "ORIGINAL_OUTPUT_INVALID" });
+        job.Status = "COMPLETED"; job.OutputPath = r.OutputPath; job.Sha256 = r.Sha256; job.OutputBytes = r.OutputBytes;
+        job.CompletedAtUtc = DateTime.UtcNow; job.LeaseUntilUtc = null; job.Error = null;
+        await db.SaveChangesAsync();
+        await status.RefreshAsync(job.ExportId);
+        return Results.Ok(job);
+    }
     var stagingRoot = storage is { Enabled: true }
         ? Path.Combine(storage.LinuxRoot, storage.StagingRelativePath.Replace('/', Path.DirectorySeparatorChar))
         : cfg["Storage:ApiStagingRoot"];

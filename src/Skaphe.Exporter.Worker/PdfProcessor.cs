@@ -24,11 +24,20 @@ public sealed class PdfProcessor(IConfiguration cfg, ProcessRunner runner, Exter
         if (File.Exists(receiptPath))
         {
             var receipt = JsonSerializer.Deserialize<Receipt>(await File.ReadAllTextAsync(receiptPath, ct)) ?? throw new IOException("Recibo inválido.");
-            if (receipt.Recipe != recipe) throw new IOException("Destino reservado por una exportación o entrada diferente.");
-            var saved = File.Exists(destination) ? destination : ready;
-            if (!File.Exists(saved) || await Sha256Async(saved, ct) != receipt.Sha256) throw new IOException("El resultado persistido no coincide con el recibo.");
-            if (saved != destination) File.Move(ready, destination);
-            return new ProcessResult(destination, receipt.Sha256, new FileInfo(destination).Length);
+            if (receipt.Recipe != recipe)
+            {
+                if (!replaceOriginal) throw new IOException("Destino reservado por una exportación o entrada diferente.");
+                // A replacement job owns the original path; an old receipt must not
+                // prevent a later explicit OCR replacement from being retried.
+                File.Delete(receiptPath);
+            }
+            else
+            {
+                var saved = File.Exists(destination) ? destination : ready;
+                if (!File.Exists(saved) || await Sha256Async(saved, ct) != receipt.Sha256) throw new IOException("El resultado persistido no coincide con el recibo.");
+                if (saved != destination) File.Move(ready, destination, replaceOriginal);
+                return new ProcessResult(destination, receipt.Sha256, new FileInfo(destination).Length);
+            }
         }
         if (File.Exists(destination) && !replaceOriginal) throw new IOException("Destino existente sin recibo verificable; no se sobrescribe.");
         var work = Path.Combine(dataDirectory, "jobs", job.JobId.ToString("N"), job.LeaseToken.ToString("N"));
